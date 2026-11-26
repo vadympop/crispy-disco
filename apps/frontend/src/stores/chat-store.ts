@@ -53,6 +53,10 @@ export const useChatStore = defineStore("chat", () => {
   // channel id -> the loaded part of its history, oldest first
   const messagesByChannel = ref<Record<string, Message[]>>({});
 
+  // The message of mine the command line is editing, null when not editing.
+  // Here because the message list starts the edit and the command line does it.
+  const editing = ref<Message | null>(null);
+
   // Invited channels are pinned to the top, the rest by latest activity
   const sortedChannels = computed(() =>
     [...channels.value].sort((a, b) => {
@@ -194,6 +198,37 @@ export const useChatStore = defineStore("chat", () => {
         m => m.id !== messageId
       );
     }
+    // the admin deleted the message I was editing
+    if (editing.value?.id === messageId) {
+      stopEditing();
+    }
+  }
+
+  // Only the author edits, not even the admin, the same as the server
+  function canEdit(message: Message): boolean {
+    return message.author.id === auth.userId;
+  }
+
+  function startEditing(message: Message) {
+    editing.value = message;
+  }
+
+  function stopEditing() {
+    editing.value = null;
+  }
+
+  // No notification for an @mention added by an edit: the others get it
+  // as message:updated, and only message:new notifies (boot/socket.ts)
+  async function editMessage(message: Message, content: string) {
+    if (content === message.content) {
+      return;
+    }
+    const result = await client.api.messages.update({
+      params: { id: message.channelId, messageId: message.id },
+      body: { content }
+    });
+    // the socket event brings the same, this just doesn't wait for it
+    onMessageUpdated(result.data);
   }
 
   // The author deletes their own message, the channel creator any message,
@@ -647,6 +682,7 @@ export const useChatStore = defineStore("chat", () => {
     }
     draftTimers.clear();
     drafts.value = {};
+    stopEditing();
   }
 
   return {
@@ -668,6 +704,11 @@ export const useChatStore = defineStore("chat", () => {
     onMessageDeleted,
     canDelete,
     deleteMessage,
+    editing,
+    canEdit,
+    startEditing,
+    stopEditing,
+    editMessage,
     onMessageReactions,
     hasReacted,
     toggleReaction,
