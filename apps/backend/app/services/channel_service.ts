@@ -71,7 +71,7 @@ export default class ChannelService {
   }
 
   async join(user: User, name: string, isPrivate = false) {
-    const { channelId, created } = await db.transaction(async (trx) => {
+    const { channelId, created, announcement } = await db.transaction(async (trx) => {
       const channel = await Channel.query({ client: trx }).where('name', name).forUpdate().first()
 
       if (!channel) {
@@ -85,7 +85,8 @@ export default class ChannelService {
           { client: trx }
         )
         await newChannel.related('members').attach({ [user.id]: { status: 'member' } }, trx)
-        return { channelId: newChannel.id, created: true }
+        // nobody else is in a new channel to tell
+        return { channelId: newChannel.id, created: true, announcement: null }
       }
 
       const status = await this.statusOf(user, channel)
@@ -97,9 +98,14 @@ export default class ChannelService {
         })
       }
 
+      if (status === 'member') {
+        // already in it, nothing changes
+        return { channelId: channel.id, created: false, announcement: null }
+      }
+
       if (status === 'invited') {
         await this.setStatus(user, channel, 'member')
-      } else if (status === null) {
+      } else {
         if (channel.type === 'private') {
           throw new Exception(`#${name} is private, you need an invite`, {
             status: 403,
@@ -109,10 +115,20 @@ export default class ChannelService {
         await channel.related('members').attach({ [user.id]: { status: 'member' } }, trx)
       }
 
-      return { channelId: channel.id, created: false }
+      const message = await this.announce(
+        channel,
+        user,
+        `@${user.nickname} joined the channel`,
+        trx
+      )
+      return { channelId: channel.id, created: false, announcement: message }
     })
 
+    // in the room first, so the joiner gets their own announcement too
     realtime.joinChannel(user.id, channelId)
+    if (announcement) {
+      await this.broadcast(announcement)
+    }
     return { channel: await this.findForUser(user, channelId), created }
   }
 
@@ -167,8 +183,13 @@ export default class ChannelService {
       return { channelDeleted: true }
     }
 
-    await channel.related('members').detach([user.id])
+    const announcement = await db.transaction(async (trx) => {
+      await channel.related('members').detach([user.id], trx)
+      return this.announce(channel, user, `@${user.nickname} left the channel`, trx)
+    })
+    // out of the room first, the ones who stay get the announcement
     realtime.leaveChannel(user.id, channel.id)
+    await this.broadcast(announcement)
     return { channelDeleted: false }
   }
 
@@ -273,7 +294,7 @@ export default class ChannelService {
    * takes back an invite
    */
   async revoke(user: User, channelId: string, nickname: string) {
-    const targetId = await db.transaction(async (trx) => {
+    const { targetId, announcement } = await db.transaction(async (trx) => {
       const channel = await this.lockOrFail(channelId, trx)
 
       if (channel.type !== 'private') {
@@ -306,10 +327,23 @@ export default class ChannelService {
       }
 
       await channel.related('members').detach([target.id], trx)
-      return target.id
+      // an invite that was never accepted is not a member leaving
+      const message =
+        status === 'member'
+          ? await this.announce(
+              channel,
+              user,
+              `@${user.nickname} removed @${target.nickname} from the channel`,
+              trx
+            )
+          : null
+      return { targetId: target.id, announcement: message }
     })
 
     realtime.channelRemoved(targetId, channelId, 'revoked')
+    if (announcement) {
+      await this.broadcast(announcement)
+    }
   }
 
   /**
@@ -404,8 +438,7 @@ export default class ChannelService {
     })
 
     // before the ban takes the target out of the room, so they see why
-    await announcement.load('author')
-    await realtime.messageNew(announcement)
+    await this.broadcast(announcement)
     if (result.banned) {
       realtime.channelRemoved(targetId, channelId, 'banned')
     }
@@ -427,8 +460,16 @@ export default class ChannelService {
       { channelId: channel.id, authorId: author.id, type: 'general', content },
       { client: trx }
     )
+    // the channel may have been loaded outside the transaction
+    channel.useTransaction(trx)
     await this.touch(channel)
     return message
+  }
+
+  // Sends an announcement to the channel room, once it is committed
+  private async broadcast(message: Message) {
+    await message.load('author')
+    await realtime.messageNew(message)
   }
 
   async touch(channel: Channel) {

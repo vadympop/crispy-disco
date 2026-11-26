@@ -15,10 +15,14 @@ async function createUser(base: string) {
   return User.create({ nickname, email: `${nickname}@example.com`, password: 'secret123' })
 }
 
-async function createChannel(admin: User, members: User[] = []) {
+async function createChannel(
+  admin: User,
+  members: User[] = [],
+  type: 'public' | 'private' = 'public'
+) {
   const channel = await Channel.create({
     name: unique('chan'),
-    type: 'public',
+    type,
     creatorId: admin.id,
     lastActivityAt: DateTime.now().minus({ days: 1 }),
   })
@@ -32,6 +36,10 @@ async function createChannel(admin: User, members: User[] = []) {
 async function announcementsIn(channel: Channel) {
   const messages = await Message.query().where('channel_id', channel.id).where('type', 'general')
   return messages.map((message) => message.content)
+}
+
+async function invite(user: User, channel: Channel) {
+  await channel.related('members').attach({ [user.id]: { status: 'invited' } })
 }
 
 async function statusOf(user: User, channel: Channel) {
@@ -162,5 +170,95 @@ test.group('Channels / kick announcements', (group) => {
     remove.assertStatus(404)
     const react = await client.put(`${url}/reactions/heart`).loginAs(bob)
     react.assertStatus(404)
+  })
+})
+
+test.group('Channels / join and leave announcements', (group) => {
+  group.each.setup(() => testUtils.db().wrapInGlobalTransaction())
+
+  test('joining a public channel is announced', async ({ client, assert }) => {
+    const admin = await createUser('admin')
+    const bob = await createUser('bob')
+    const channel = await createChannel(admin)
+
+    const response = await client
+      .post('/api/v1/channels/join')
+      .json({ name: channel.name })
+      .loginAs(bob)
+
+    response.assertStatus(200)
+    assert.deepEqual(await announcementsIn(channel), [`@${bob.nickname} joined the channel`])
+  })
+
+  test('accepting an invite is announced', async ({ client, assert }) => {
+    const admin = await createUser('admin')
+    const bob = await createUser('bob')
+    const channel = await createChannel(admin, [], 'private')
+    await invite(bob, channel)
+
+    await client.post('/api/v1/channels/join').json({ name: channel.name }).loginAs(bob)
+
+    assert.equal(await statusOf(bob, channel), 'member')
+    assert.deepEqual(await announcementsIn(channel), [`@${bob.nickname} joined the channel`])
+  })
+
+  test('joining a channel you are in is not announced again', async ({ client, assert }) => {
+    const admin = await createUser('admin')
+    const bob = await createUser('bob')
+    const channel = await createChannel(admin, [bob])
+
+    const response = await client
+      .post('/api/v1/channels/join')
+      .json({ name: channel.name })
+      .loginAs(bob)
+
+    response.assertStatus(200)
+    assert.lengthOf(await announcementsIn(channel), 0)
+  })
+
+  test('a member leaving is announced', async ({ client, assert }) => {
+    const admin = await createUser('admin')
+    const bob = await createUser('bob')
+    const channel = await createChannel(admin, [bob])
+
+    const response = await client.post(`/api/v1/channels/${channel.id}/cancel`).loginAs(bob)
+
+    response.assertStatus(200)
+    response.assertBodyContains({ channelDeleted: false })
+    assert.isUndefined(await statusOf(bob, channel))
+    assert.deepEqual(await announcementsIn(channel), [`@${bob.nickname} left the channel`])
+  })
+
+  test('the admin leaving deletes the channel without an announcement', async ({
+    client,
+    assert,
+  }) => {
+    const admin = await createUser('admin')
+    const bob = await createUser('bob')
+    const channel = await createChannel(admin, [bob])
+
+    await client.post(`/api/v1/channels/${channel.id}/cancel`).loginAs(admin)
+
+    assert.isNull(await Channel.find(channel.id))
+    // the messages went with the channel (ON DELETE CASCADE)
+    assert.lengthOf(await announcementsIn(channel), 0)
+  })
+
+  test('revoking a member is announced, revoking an invite is not', async ({ client, assert }) => {
+    const admin = await createUser('admin')
+    const bob = await createUser('bob')
+    const carol = await createUser('carol')
+    const channel = await createChannel(admin, [bob], 'private')
+    await invite(carol, channel)
+    const url = `/api/v1/channels/${channel.id}/revoke`
+
+    const member = await client.post(url).json({ nickname: bob.nickname }).loginAs(admin)
+    const invited = await client.post(url).json({ nickname: carol.nickname }).loginAs(admin)
+
+    member.assertStatus(204)
+    invited.assertStatus(204)
+    assert.deepEqual(await announcementsIn(channel), [
+      `@${admin.nickname} removed @${bob.nickname} from the channel`,
+    ])
   })
 })
