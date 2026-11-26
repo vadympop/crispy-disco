@@ -22,6 +22,22 @@
           @click="react(reaction)"
           >{{ REACTION_EMOJI[reaction] }}</q-btn
         >
+        <q-separator
+          v-if="chat.canDelete(message)"
+          vertical
+          dark
+          class="q-mx-xs"
+        />
+        <q-btn
+          v-if="chat.canDelete(message)"
+          flat
+          round
+          dense
+          icon="delete"
+          class="reaction-option"
+          aria-label="Delete message"
+          @click="confirmDelete"
+        />
       </div>
     </transition>
 
@@ -84,7 +100,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import { Notify, copyToClipboard, date } from "quasar";
+import { Dialog, Notify, copyToClipboard, date } from "quasar";
 import type { Reaction } from "@cisco-disco/backend/realtime";
 import { useChatStore } from "@/stores/chat-store";
 import { useAuthStore } from "@/stores/auth-store";
@@ -143,6 +159,28 @@ onBeforeUnmount(() => clearTimeout(pickerTimer));
 function react(reaction: Reaction) {
   hidePicker();
   void chat.toggleReaction(props.message, reaction);
+}
+
+// https://quasar.dev/quasar-plugins/dialog
+function confirmDelete() {
+  hidePicker();
+  Dialog.create({
+    title: "Delete message",
+    message: "Delete this message for everyone? This can't be undone.",
+    // the shared dialog look, no-shadow for the same reason as `flat` there
+    class: "dialog-card no-shadow",
+    // the plugin colors its buttons amber in dark mode, the other dialogs don't
+    cancel: { flat: true, noCaps: true, color: "white", label: "Cancel" },
+    ok: {
+      rounded: true,
+      outline: true,
+      noCaps: true,
+      color: "negative",
+      label: "Delete"
+    }
+  }).onOk(() => {
+    void chat.deleteMessage(props.message);
+  });
 }
 
 const time = computed(() =>
