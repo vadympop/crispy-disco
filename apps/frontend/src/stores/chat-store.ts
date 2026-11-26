@@ -196,6 +196,30 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
+  // The author deletes their own message, the channel creator any message,
+  // the same check as the server. A direct chat has no admin, so there only
+  // the author can. Not isAdmin(): that one is true for both people in a
+  // direct chat.
+  function canDelete(message: Message): boolean {
+    if (message.author.id === auth.userId) {
+      return true;
+    }
+    const channel = channels.value.find(c => c.id === message.channelId);
+    return (
+      channel !== undefined &&
+      !channel.isDirect &&
+      channel.creator.id === auth.userId
+    );
+  }
+
+  async function deleteMessage(message: Message) {
+    await client.api.messages.destroy({
+      params: { id: message.channelId, messageId: message.id }
+    });
+    // the socket event brings the same, this just doesn't wait for it
+    onMessageDeleted(message.channelId, message.id);
+  }
+
   // message:reactions, someone added or removed a reaction
   function onMessageReactions(
     channelId: string,
@@ -642,6 +666,8 @@ export const useChatStore = defineStore("chat", () => {
     addMessage,
     onMessageUpdated,
     onMessageDeleted,
+    canDelete,
+    deleteMessage,
     onMessageReactions,
     hasReacted,
     toggleReaction,
