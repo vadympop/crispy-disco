@@ -16,10 +16,14 @@ async function createUser(base: string) {
   return User.create({ nickname, email: `${nickname}@example.com`, password: 'secret123' })
 }
 
-async function createChannel(admin: User, members: User[] = []) {
+async function createChannel(
+  admin: User,
+  members: User[] = [],
+  type: 'public' | 'private' | 'direct' = 'public'
+) {
   const channel = await Channel.create({
     name: unique('chan'),
-    type: 'public',
+    type,
     creatorId: admin.id,
     lastActivityAt: DateTime.now().minus({ days: 1 }),
   })
@@ -351,6 +355,21 @@ test.group('Messages / delete', (group) => {
 
     const byAdmin = await client.delete(url).loginAs(alice)
     byAdmin.assertStatus(204)
+  })
+
+  test('in a direct chat only the author can delete a message', async ({ client }) => {
+    const alice = await createUser('alice')
+    const bob = await createUser('bob')
+    // alice started the chat, so she is its creator
+    const channel = await createChannel(alice, [bob], 'direct')
+    const [fromBob] = await seedMessages(channel, bob, 1)
+    const url = `/api/v1/channels/${channel.id}/messages/${fromBob}`
+
+    const byCreator = await client.delete(url).loginAs(alice)
+    byCreator.assertStatus(403)
+
+    const byAuthor = await client.delete(url).loginAs(bob)
+    byAuthor.assertStatus(204)
   })
 
   test('deleting twice or from another channel returns 404', async ({ client }) => {

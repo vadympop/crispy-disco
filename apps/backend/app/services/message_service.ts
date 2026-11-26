@@ -132,7 +132,9 @@ export default class MessageService {
     await this.channelService.ensureMember(user, channel)
 
     const message = await this.findVisible(channel, messageId)
-    if (message.authorId !== user.id && !this.channelService.isAdmin(user, channel)) {
+    // a direct chat has no admin, there both people delete only their own messages
+    const isAdmin = !channel.isDirect && this.channelService.isAdmin(user, channel)
+    if (message.authorId !== user.id && !isAdmin) {
       throw new Exception('You can only delete your own messages', {
         status: 403,
         code: 'E_NOT_MESSAGE_AUTHOR',
