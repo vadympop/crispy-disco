@@ -2,7 +2,10 @@
   <div
     v-touch-hold="showPicker"
     class="message row no-wrap q-px-md q-py-xs"
-    :class="{ 'message-mention': mentionsMe }"
+    :class="{
+      'message-mention': mentionsMe,
+      'message-editing': chat.editing?.id === message.id
+    }"
     @mouseenter="schedulePicker"
     @mouseleave="hidePicker"
   >
@@ -23,10 +26,20 @@
           >{{ REACTION_EMOJI[reaction] }}</q-btn
         >
         <q-separator
-          v-if="chat.canDelete(message)"
+          v-if="chat.canEdit(message) || chat.canDelete(message)"
           vertical
           dark
           class="q-mx-xs"
+        />
+        <q-btn
+          v-if="chat.canEdit(message)"
+          flat
+          round
+          dense
+          icon="edit"
+          class="reaction-option"
+          aria-label="Edit message"
+          @click="startEditing"
         />
         <q-btn
           v-if="chat.canDelete(message)"
@@ -165,6 +178,12 @@ function react(reaction: Reaction) {
   void chat.toggleReaction(props.message, reaction);
 }
 
+// The command line takes the text over, like editing in Telegram
+function startEditing() {
+  hidePicker();
+  chat.startEditing(props.message);
+}
+
 // https://quasar.dev/quasar-plugins/dialog
 function confirmDelete() {
   hidePicker();
@@ -295,5 +314,12 @@ const editedTime = computed(() =>
 .message-mention:hover {
   background: rgba(255, 226, 122, 0.12);
   border-left: 3px solid #ffe27a;
+}
+
+/* after .message-mention: a message being edited may also mention me */
+.message-editing,
+.message-editing:hover {
+  background: rgba(201, 205, 255, 0.12);
+  border-left: 3px solid #c9cdff;
 }
 </style>
