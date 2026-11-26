@@ -176,10 +176,13 @@ export default class MessageService {
     return reactions
   }
 
+  // A message a member can edit, delete or react to. Announcements (general)
+  // are part of the history, but nobody can change them.
   private async findVisible(channel: Channel, messageId: string) {
     const message = await Message.query()
       .where('id', messageId)
       .where('channel_id', channel.id)
+      .where('type', 'simple')
       .whereNull('deleted_at')
       .first()
     if (!message) {

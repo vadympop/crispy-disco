@@ -5,6 +5,7 @@ import { Exception } from '@adonisjs/core/exceptions'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import Channel from '#models/channel'
 import KickVote from '#models/kick_vote'
+import Message from '#models/message'
 import User from '#models/user'
 import realtime from '#services/realtime_service'
 
@@ -318,7 +319,7 @@ export default class ChannelService {
    * keeps refusing them until the admin invites them again.
    */
   async kick(user: User, channelId: string, nickname: string) {
-    const { targetId, ...result } = await db.transaction(async (trx) => {
+    const { targetId, announcement, ...result } = await db.transaction(async (trx) => {
       const channel = await this.lockOrFail(channelId, trx)
 
       if (channel.type !== 'public') {
@@ -351,8 +352,15 @@ export default class ChannelService {
 
       if (this.isAdmin(user, channel)) {
         await this.setStatus(target, channel, 'banned')
+        const message = await this.announce(
+          channel,
+          user,
+          `@${user.nickname} (admin) banned @${target.nickname}`,
+          trx
+        )
         return {
           targetId: target.id,
+          announcement: message,
           banned: true,
           votes: await this.countKickVotes(channel, target, trx),
           required: KICKS_TO_BAN,
@@ -382,13 +390,45 @@ export default class ChannelService {
         await this.setStatus(target, channel, 'banned')
       }
 
-      return { targetId: target.id, banned, votes, required: KICKS_TO_BAN }
+      const tally = `votes: ${votes}/${KICKS_TO_BAN}`
+      const message = await this.announce(
+        channel,
+        user,
+        banned
+          ? `@${target.nickname} was banned by vote, ${tally}`
+          : `@${user.nickname} decided to kick @${target.nickname}, ${tally}`,
+        trx
+      )
+
+      return { targetId: target.id, announcement: message, banned, votes, required: KICKS_TO_BAN }
     })
 
+    // before the ban takes the target out of the room, so they see why
+    await announcement.load('author')
+    await realtime.messageNew(announcement)
     if (result.banned) {
       realtime.channelRemoved(targetId, channelId, 'banned')
     }
     return result
+  }
+
+  /**
+   * Writes a general message (an announcement) into the channel. It is
+   * activity like any message, but has no mentions to save: the @tags only
+   * make clear who is meant. The caller sends it out after the commit.
+   */
+  private async announce(
+    channel: Channel,
+    author: User,
+    content: string,
+    trx: TransactionClientContract
+  ) {
+    const message = await Message.create(
+      { channelId: channel.id, authorId: author.id, type: 'general', content },
+      { client: trx }
+    )
+    await this.touch(channel)
+    return message
   }
 
   async touch(channel: Channel) {
