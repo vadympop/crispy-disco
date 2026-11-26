@@ -62,6 +62,10 @@
           />
         </span>
         <span class="text-caption message-time">{{ time }}</span>
+        <span v-if="editedTime" class="text-caption message-time"
+          >(edited)
+          <q-tooltip>Edited {{ editedTime }}</q-tooltip>
+        </span>
       </div>
 
       <div class="message-text">
@@ -186,6 +190,13 @@ function confirmDelete() {
 const time = computed(() =>
   props.message.createdAt
     ? date.formatDate(props.message.createdAt, "HH:mm")
+    : ""
+);
+
+// "" for a message that was never edited
+const editedTime = computed(() =>
+  props.message.editedAt
+    ? date.formatDate(props.message.editedAt, "D MMM YYYY, HH:mm")
     : ""
 );
 </script>
