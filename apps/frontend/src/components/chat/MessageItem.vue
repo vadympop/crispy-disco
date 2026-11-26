@@ -117,12 +117,12 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import { Dialog, Notify, copyToClipboard, date } from "quasar";
+import { Dialog, date } from "quasar";
 import type { Reaction } from "@cisco-disco/backend/realtime";
 import { useChatStore } from "@/stores/chat-store";
 import { useAuthStore } from "@/stores/auth-store";
 import type { Message } from "@/types/api";
-import { mentions, splitMentions } from "@/lib/mentions";
+import { copyNickname, mentions, splitMentions } from "@/lib/mentions";
 import { REACTIONS, REACTION_EMOJI } from "@/lib/reactions";
 import UserAvatar from "@/components/chat/UserAvatar.vue";
 import UserProfileMenu from "@/components/chat/UserProfileMenu.vue";
@@ -137,17 +137,6 @@ const parts = computed(() => splitMentions(props.message.content));
 const mentionsMe = computed(() =>
   mentions(props.message.content, auth.nickname)
 );
-
-// "@ed" -> "ed", ready to paste into /invite, /kick, ...
-async function copyNickname(mention: string) {
-  const nickname = mention.slice(1);
-  try {
-    await copyToClipboard(nickname);
-    Notify.create({ type: "positive", message: `Copied ${nickname}` });
-  } catch {
-    Notify.create({ type: "negative", message: "Could not copy the nickname" });
-  }
-}
 
 const PICKER_DELAY_MS = 400;
 

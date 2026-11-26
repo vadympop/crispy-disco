@@ -172,9 +172,13 @@ export const useChatStore = defineStore("chat", () => {
       return;
     }
     messagesByChannel.value[message.channelId] = [...loaded, message];
-    // the draft became this message
-    removeDraft(message.channelId, message.author.id);
+    // the draft became this message. An announcement is not what its
+    // author was typing, so their draft stays.
+    if (message.type === "simple") {
+      removeDraft(message.channelId, message.author.id);
+    }
 
+    // an announcement is activity too, the same as on the server
     const channel = channels.value.find(c => c.id === message.channelId);
     if (channel && message.createdAt) {
       channel.lastMessageAt = message.createdAt;
@@ -504,18 +508,13 @@ export const useChatStore = defineStore("chat", () => {
     notifyInfo(`${nickname} was removed from #${channel.name}`);
   }
 
-  // /kick: a vote from a member, an instant permanent ban from the admin
+  // /kick: a vote from a member, an instant permanent ban from the admin.
+  // The server announces the result in the channel, so no toast here.
   async function kick(channel: Channel, nickname: string) {
-    const result = await client.api.channels.kick({
+    await client.api.channels.kick({
       params: { id: channel.id },
       body: { nickname }
     });
-    const { banned, votes, required } = result.data;
-    notifyInfo(
-      banned
-        ? `${nickname} is permanently banned from #${channel.name}`
-        : `Kick vote for ${nickname}: ${votes}/${required}`
-    );
   }
 
   async function runCommand(
