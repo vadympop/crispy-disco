@@ -106,7 +106,7 @@ export class MessageReactionSchema extends BaseModel {
 }
 
 export class MessageSchema extends BaseModel {
-  static $columns = ['authorId', 'channelId', 'content', 'createdAt', 'deletedAt', 'editedAt', 'id', 'parentMessageId', 'updatedAt'] as const
+  static $columns = ['authorId', 'channelId', 'content', 'createdAt', 'deletedAt', 'editedAt', 'id', 'parentMessageId', 'type', 'updatedAt'] as const
   $columns = MessageSchema.$columns
   @column()
   declare authorId: string
@@ -124,6 +124,8 @@ export class MessageSchema extends BaseModel {
   declare id: string
   @column()
   declare parentMessageId: string | null
+  @column()
+  declare type: string
   @column.dateTime({ autoCreate: true, autoUpdate: true })
   declare updatedAt: DateTime | null
 }

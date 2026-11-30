@@ -15,11 +15,11 @@
         This is the beginning of {{ beginning }}
       </div>
 
-      <MessageItem
-        v-for="message in messages"
-        :key="message.id"
-        :message="message"
-      />
+      <!-- the message type decides how it looks -->
+      <template v-for="message in messages" :key="message.id">
+        <GeneralMessage v-if="message.type === 'general'" :message="message" />
+        <MessageItem v-else :message="message" />
+      </template>
     </q-infinite-scroll>
   </div>
 </template>
@@ -28,6 +28,7 @@
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useChatStore } from "@/stores/chat-store";
 import MessageItem from "@/components/chat/MessageItem.vue";
+import GeneralMessage from "@/components/chat/GeneralMessage.vue";
 
 const props = defineProps<{ channel: string }>();
 

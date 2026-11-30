@@ -26,6 +26,7 @@ export default class MessageTransformer extends BaseTransformer<Message> {
       ...this.pick(message, [
         'id',
         'channelId',
+        'type',
         'content',
         'parentMessageId',
         'createdAt',

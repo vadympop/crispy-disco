@@ -53,6 +53,10 @@ export const useChatStore = defineStore("chat", () => {
   // channel id -> the loaded part of its history, oldest first
   const messagesByChannel = ref<Record<string, Message[]>>({});
 
+  // The message of mine the command line is editing, null when not editing.
+  // Here because the message list starts the edit and the command line does it.
+  const editing = ref<Message | null>(null);
+
   // Invited channels are pinned to the top, the rest by latest activity
   const sortedChannels = computed(() =>
     [...channels.value].sort((a, b) => {
@@ -168,9 +172,13 @@ export const useChatStore = defineStore("chat", () => {
       return;
     }
     messagesByChannel.value[message.channelId] = [...loaded, message];
-    // the draft became this message
-    removeDraft(message.channelId, message.author.id);
+    // the draft became this message. An announcement is not what its
+    // author was typing, so their draft stays.
+    if (message.type === "simple") {
+      removeDraft(message.channelId, message.author.id);
+    }
 
+    // an announcement is activity too, the same as on the server
     const channel = channels.value.find(c => c.id === message.channelId);
     if (channel && message.createdAt) {
       channel.lastMessageAt = message.createdAt;
@@ -194,6 +202,61 @@ export const useChatStore = defineStore("chat", () => {
         m => m.id !== messageId
       );
     }
+    // the admin deleted the message I was editing
+    if (editing.value?.id === messageId) {
+      stopEditing();
+    }
+  }
+
+  // Only the author edits, not even the admin, the same as the server
+  function canEdit(message: Message): boolean {
+    return message.author.id === auth.userId;
+  }
+
+  function startEditing(message: Message) {
+    editing.value = message;
+  }
+
+  function stopEditing() {
+    editing.value = null;
+  }
+
+  // No notification for an @mention added by an edit: the others get it
+  // as message:updated, and only message:new notifies (boot/socket.ts)
+  async function editMessage(message: Message, content: string) {
+    if (content === message.content) {
+      return;
+    }
+    const result = await client.api.messages.update({
+      params: { id: message.channelId, messageId: message.id },
+      body: { content }
+    });
+    // the socket event brings the same, this just doesn't wait for it
+    onMessageUpdated(result.data);
+  }
+
+  // The author deletes their own message, the channel creator any message,
+  // the same check as the server. A direct chat has no admin, so there only
+  // the author can. Not isAdmin(): that one is true for both people in a
+  // direct chat.
+  function canDelete(message: Message): boolean {
+    if (message.author.id === auth.userId) {
+      return true;
+    }
+    const channel = channels.value.find(c => c.id === message.channelId);
+    return (
+      channel !== undefined &&
+      !channel.isDirect &&
+      channel.creator.id === auth.userId
+    );
+  }
+
+  async function deleteMessage(message: Message) {
+    await client.api.messages.destroy({
+      params: { id: message.channelId, messageId: message.id }
+    });
+    // the socket event brings the same, this just doesn't wait for it
+    onMessageDeleted(message.channelId, message.id);
   }
 
   // message:reactions, someone added or removed a reaction
@@ -445,18 +508,13 @@ export const useChatStore = defineStore("chat", () => {
     notifyInfo(`${nickname} was removed from #${channel.name}`);
   }
 
-  // /kick: a vote from a member, an instant permanent ban from the admin
+  // /kick: a vote from a member, an instant permanent ban from the admin.
+  // The server announces the result in the channel, so no toast here.
   async function kick(channel: Channel, nickname: string) {
-    const result = await client.api.channels.kick({
+    await client.api.channels.kick({
       params: { id: channel.id },
       body: { nickname }
     });
-    const { banned, votes, required } = result.data;
-    notifyInfo(
-      banned
-        ? `${nickname} is permanently banned from #${channel.name}`
-        : `Kick vote for ${nickname}: ${votes}/${required}`
-    );
   }
 
   async function runCommand(
@@ -623,6 +681,7 @@ export const useChatStore = defineStore("chat", () => {
     }
     draftTimers.clear();
     drafts.value = {};
+    stopEditing();
   }
 
   return {
@@ -642,6 +701,13 @@ export const useChatStore = defineStore("chat", () => {
     addMessage,
     onMessageUpdated,
     onMessageDeleted,
+    canDelete,
+    deleteMessage,
+    editing,
+    canEdit,
+    startEditing,
+    stopEditing,
+    editMessage,
     onMessageReactions,
     hasReacted,
     toggleReaction,

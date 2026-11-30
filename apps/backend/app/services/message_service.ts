@@ -132,7 +132,9 @@ export default class MessageService {
     await this.channelService.ensureMember(user, channel)
 
     const message = await this.findVisible(channel, messageId)
-    if (message.authorId !== user.id && !this.channelService.isAdmin(user, channel)) {
+    // a direct chat has no admin, there both people delete only their own messages
+    const isAdmin = !channel.isDirect && this.channelService.isAdmin(user, channel)
+    if (message.authorId !== user.id && !isAdmin) {
       throw new Exception('You can only delete your own messages', {
         status: 403,
         code: 'E_NOT_MESSAGE_AUTHOR',
@@ -174,10 +176,13 @@ export default class MessageService {
     return reactions
   }
 
+  // A message a member can edit, delete or react to. Announcements (general)
+  // are part of the history, but nobody can change them.
   private async findVisible(channel: Channel, messageId: string) {
     const message = await Message.query()
       .where('id', messageId)
       .where('channel_id', channel.id)
+      .where('type', 'simple')
       .whereNull('deleted_at')
       .first()
     if (!message) {
