@@ -57,8 +57,8 @@ export default defineBoot(({ router }) => {
   // only for messages that arrive live, not the ones caught up by resync()
   // in the background a browser notification, in the app a toast
   function notifyAboutMessage(message: Message) {
-    // announcements (kick votes, bans, ...) are not worth a notification
-    if (message.type === "general") {
+    // every announcement except bans
+    if (message.type === "general" && message.content.includes("banned")) {
       return;
     }
     const channel = chat.channels.find(c => c.id === message.channelId);

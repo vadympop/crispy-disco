@@ -509,18 +509,16 @@ export const useChatStore = defineStore("chat", () => {
   }
 
   // /kick: a vote from a member, an instant permanent ban from the admin.
-  // The server also announces it in the channel, the toast confirms it to me.
+  // A ban is announced in the channel, so only a vote gets a toast.
   async function kick(channel: Channel, nickname: string) {
     const result = await client.api.channels.kick({
       params: { id: channel.id },
       body: { nickname }
     });
     const { banned, votes, required } = result.data;
-    notifyInfo(
-      banned
-        ? `${nickname} is permanently banned from #${channel.name}`
-        : `Kick vote for ${nickname}: ${votes}/${required}`
-    );
+    if (!banned) {
+      notifyInfo(`Kick vote for ${nickname}: ${votes}/${required}`);
+    }
   }
 
   async function runCommand(
