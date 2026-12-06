@@ -1,0 +1,599 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[slovak]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,fit,shapes.geometric,calc}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{imgs/}}
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+% dlhé názvy v \code sa nedajú deliť, nech radšej narastú medzery
+\setlength{\emergencystretch}{3em}
+
+% kód v texte (názvy tabuliek, stĺpcov, súborov)
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newcolumntype{P}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{\textbf{crispy-disco}\\[4pt]
+  \large Aplikácia na textovú komunikáciu v štýle IRC (Slack)\\
+  Dokumentácia k 2. fáze semestrálneho projektu}
+\author{Vadym Popovych \and Oleksii Rusaniuk}
+
+\begin{document}
+
+\maketitle
+
+\begin{center}
+  Repozitár: \url{https://github.com/vadympop/crispy-disco}
+\end{center}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Zadanie}
+
+Vytvorte progresívnu webovú aplikáciu na textovú komunikáciu v štýle IRC
+(Slack), ktorá komplexne rieši nižšie definované prípady použitia. Povolené
+základné technológie sú Quasar (frontend), AdonisJS (backend) a relačná
+databáza (PostgreSQL alebo MySQL). Dátový model musí byť vytvorený
+prostredníctvom migrácií.
+
+\subsection*{Prípady použitia}
+
+\begin{enumerate}
+  \item Registrácia, prihlásenie a odhlásenie používateľa. Používateľ má meno
+        a priezvisko, nickName a email.
+  \item Používateľ vidí zoznam kanálov, v ktorých je členom.
+        \begin{itemize}
+          \item Pri opustení kanála alebo trvalom vyhodení z kanála je kanál
+                odobratý zo zoznamu.
+          \item Pri pozvánke do kanála je kanál zvýraznený a topovaný.
+          \item V zozname môže cez používateľské rozhranie kanál vytvoriť,
+                opustiť, a ak je správcom, aj zrušiť.
+          \item Dva typy kanálov: súkromný (private) a verejný (public).
+          \item Správcom kanála je používateľ, ktorý kanál vytvoril.
+          \item Ak nie je kanál aktívny (nie je pridaná nová správa) viac ako
+                30 dní, kanál prestáva existovať a jeho channelName je možné
+                znova použiť.
+        \end{itemize}
+  \item Používateľ odosiela správy a príkazy cez „príkazový riadok``, ktorý je
+        fixným prvkom aplikácie. Správu môže odoslať iba v kanáli, ktorého je
+        členom.
+  \item Vytvorenie komunikačného kanála cez príkazový riadok.
+        \begin{itemize}
+          \item \code{/join channelName [private]} vytvorí kanál (ľubovoľný
+                používateľ).
+          \item Do súkromného kanála pridáva a odoberá používateľov iba
+                správca príkazmi \code{/invite nickName} a
+                \code{/revoke nickName}.
+          \item Do verejného kanála sa môže pridať ktokoľvek príkazom
+                \code{/join channelName}; ak kanál neexistuje, vytvorí sa.
+          \item Vo verejnom kanáli môže člen pozvať iného používateľa
+                príkazom \code{/invite nickName}.
+          \item Vo verejnom kanáli môže člen vyhodiť iného člena príkazom
+                \code{/kick nickName}. Ak tak spravia aspoň 3 členovia, má
+                používateľ trvalý ban. Správca môže vyhodiť natrvalo kedykoľvek
+                a príkazom \code{/invite} ban zrušiť.
+          \item nickName aj channelName sú unikátne.
+          \item Správca môže kanál zatvoriť príkazom \code{/quit}.
+        \end{itemize}
+  \item Používateľ môže zrušiť členstvo v kanáli príkazom \code{/cancel}; ak
+        tak spraví správca, kanál zaniká.
+  \item Správu je možné adresovať konkrétnemu používateľovi cez
+        \code{@nickname}; správa je mu zvýraznená.
+  \item Používateľ si môže pozrieť kompletnú históriu správ (efektívny
+        infinite scroll).
+  \item Používateľ je informovaný o novej správe notifikáciou, iba ak
+        aplikácia nie je viditeľná (Quasar App Visibility). Notifikácia
+        obsahuje odosielateľa a časť správy. Je možné nastaviť notifikácie iba
+        pre správy adresované používateľovi.
+  \item Používateľ si môže nastaviť stav online, DND alebo offline. Stav vidia
+        ostatní. V stave DND neprichádzajú notifikácie, v stave offline
+        neprichádzajú správy a po prepnutí do online sa kanály automaticky
+        aktualizujú.
+  \item Príkazom \code{/list} si člen kanála pozrie zoznam členov.
+  \item V aktívnom kanáli používateľ vidí, kto práve píše („Ed is typing``).
+        Po kliknutí na nickName vidí rozpísaný text v reálnom čase.
+\end{enumerate}
+
+\subsection*{Rozšírenia nad rámec zadania}
+
+Priame správy medzi dvoma používateľmi, reakcie na správy, odpovede na
+konkrétnu správu, úprava a mazanie vlastných správ, oznámenia servera v
+kanáli (pripojenie, odchod, hlasovanie o vyhodení, ban), profilová fotka,
+toast o nových správach v iných kanáloch, keď je aplikácia viditeľná.
+
+% =====================================================================
+\section{Fyzický dátový model}
+
+Dátový model je definovaný migráciami v
+\code{apps/backend/database/migrations}. Diagram na obrázku~\ref{fig:db}
+zodpovedá stavu po spustení všetkých migrácií. Vynechaná je tabuľka
+\code{auth_access_tokens}, ktorú vytvára knižnica \code{@adonisjs/auth} pre
+prihlasovacie tokeny (väzba \code{tokenable_id} $\rightarrow$
+\code{users.id}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{db-schema-v2.png}
+  \caption{Fyzický dátový model (PostgreSQL, počas vývoja SQLite)}
+  \label{fig:db}
+\end{figure}
+
+Všetky cudzie kľúče používajú \code{ON DELETE CASCADE} okrem
+\code{messages.parent_message_id}, ktorý používa \code{ON DELETE SET NULL}
+
+\subsection{Zmeny oproti 1. fáze}
+
+\subsubsection*{Nové tabuľky}
+
+\begin{tabularx}{\linewidth}{@{}P{3.6cm}L@{}}
+  \toprule
+  \textbf{Tabuľka} & \textbf{Dôvod} \\
+  \midrule
+  \code{message_reactions} &
+  Reakcie na správy z pevného zoznamu (\code{thumbs_up}, \code{heart},
+  \code{laugh}, \code{wow}, \code{sad}). Unikátny index
+  \code{(message_id, user_id, reaction)} zaručí, že používateľ dá každú
+  reakciu na správu najviac raz; vďaka poradiu stĺpcov ho využíva aj
+  načítanie reakcií pre stránku správ. \\
+  \code{auth_access_tokens} &
+  Tabuľka knižnice \code{@adonisjs/auth} pre neprehľadné (opaque) prístupové
+  tokeny. Token je uložený ako hash a pri odhlásení sa zmaže
+  (pozri kapitolu~\ref{sec:decisions}). \\
+  \bottomrule
+\end{tabularx}
+
+\subsubsection*{Zmeny v existujúcich tabuľkách}
+
+\begin{tabularx}{\linewidth}{@{}P{5.2cm}L@{}}
+  \toprule
+  \textbf{Zmena} & \textbf{Dôvod} \\
+  \midrule
+  \multicolumn{2}{@{}l}{\textit{users}} \\
+  \code{name}, \code{surname} $\rightarrow$ \code{first_name},
+  \code{last_name} (nullable) &
+  Jednotné pomenovanie so zvyškom kódu (\code{firstName}, \code{lastName}). \\
+  \code{email}: varchar(100) $\rightarrow$ varchar(254) &
+  Maximálna dĺžka emailovej adresy podľa RFC~5321. \\
+  \code{password_hash} $\rightarrow$ \code{password} varchar(255) &
+  Konvencia AdonisJS (mixin \code{withAuthFinder}). Stĺpec stále obsahuje iba
+  hash, heslo sa hashuje pri uložení modelu. \\
+  \code{notify_mode} enum $\rightarrow$ \code{notify_mentions_only} boolean &
+  Existujú iba dve možnosti, boolean je jednoduchší na použitie aj validáciu. \\
+  nový \code{avatar_updated_at} &
+  Profilová fotka je súbor na disku; stĺpec hovorí, či existuje a kedy sa
+  zmenila. \\
+  \midrule
+  \multicolumn{2}{@{}l}{\textit{channels} (predtým \textit{channel})} \\
+  \code{type}: nová hodnota \code{direct}, bez predvolenej hodnoty &
+  Priama správa je kanál medzi dvoma používateľmi s menom
+  \code{dm-<hash oboch id>}; unikátny index na \code{name} zabráni druhému
+  rozhovoru medzi tou istou dvojicou a celá logika správ sa použije znova. \\
+  \midrule
+  \multicolumn{2}{@{}l}{\textit{kick\_votes}} \\
+  zložený PK $\rightarrow$ \code{id} uuid PK + unikátny index
+  \code{(channel_id, target_id, voter_id)} &
+  Lucid modely nepodporujú zložené primárne kľúče. Unikátny index stále
+  zabráni dvom hlasom toho istého člena proti tomu istému používateľovi. \\
+  \midrule
+  \multicolumn{2}{@{}l}{\textit{messages} (predtým \textit{message})} \\
+  \code{user_id} $\rightarrow$ \code{author_id},
+  \code{parent_id} $\rightarrow$ \code{parent_message_id} &
+  Presnejšie názvy; \code{parent_message_id} pri zmazaní rodiča
+  \code{SET NULL}. \\
+  nový \code{type} enum(simple, general) &
+  \code{general} sú oznámenia servera (pripojenie, odchod, hlasovanie,
+  ban). Sú súčasťou histórie, no nedajú sa upraviť, zmazať ani na ne
+  reagovať. \\
+  \code{created_at}: timestamp(3) &
+  Kurzor stránkovania obsahuje \code{created_at}; JavaScript \code{Date}
+  drží milisekundy, takže stĺpec ukladá presne to, čo kurzor vie vyjadriť. \\
+  index \code{(channel_id, created_at, id)} &
+  Stránkovanie histórie kurzorom (infinite scroll) číta správy kanála
+  zoradené podľa času priamo z indexu. \\
+  \code{content} šifrovaný &
+  Text správy je uložený zašifrovaný (AES-256-GCM, kľúč \code{APP_KEY}),
+  databáza sama osebe správy neprezradí. \\
+  \midrule
+  \multicolumn{2}{@{}l}{\textit{všetky tabuľky}} \\
+  \code{created_at}, \code{updated_at} &
+  Časové údaje, ktoré Lucid vypĺňa automaticky (napr. čas pozvánky
+  v \code{channel_members}). \\
+  indexy \code{user_id} v \code{channel_members} a \code{message_mentions} &
+  Rýchle načítanie kanálov a zmienok používateľa (zložený PK začína iným
+  stĺpcom). \\
+  \bottomrule
+\end{tabularx}
+
+% =====================================================================
+\section{Architektúra aplikácie}
+
+Projekt je monorepo (pnpm workspace + Turborepo) s dvoma aplikáciami:
+\code{apps/frontend} (Quasar 2, Vue 3, PWA) a \code{apps/backend}
+(AdonisJS 7). Frontend komunikuje s backendom dvoma kanálmi
+(obrázok~\ref{fig:arch}):
+
+\begin{itemize}
+  \item \textbf{REST API} pod \code{/api/v1} pre všetky akcie používateľa
+        (prihlásenie, príkazy, odoslanie správy, história). Požiadavky
+        nesú hlavičku \code{Authorization: Bearer <token>}.
+  \item \textbf{WebSocket (socket.io)} pre doručovanie udalostí v reálnom
+        čase (nové správy, zmeny kanálov, stavy používateľov) a pre
+        indikátor písania.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}[
+      box/.style={draw, rounded corners, align=center, minimum width=3.8cm,
+        minimum height=0.95cm, font=\small, fill=white},
+      small/.style={box, minimum width=2.3cm},
+      group/.style={draw, dashed, rounded corners, inner sep=0.4cm},
+      arr/.style={-{Stealth}, thick},
+      both/.style={{Stealth}-{Stealth}, thick},
+      lbl/.style={font=\scriptsize, align=center}
+    ]
+    % frontend
+    \node[box] (pages) at (0,0) {Stránky a komponenty\\(Vue 3, Quasar)};
+    \node[box] (stores) at (0,-1.6) {Pinia stores\\auth / users / chat};
+    \node[small] (sio) at (-1.35,-3.2) {socket.io\\klient};
+    \node[small] (tuyau) at (1.35,-3.2) {Tuyau\\klient};
+    \node[box] (sw) at (0,-4.8) {Service worker\\(PWA, notifikácie)};
+    \node[group, fit=(pages)(stores)(sio)(tuyau)(sw),
+      label={[font=\bfseries]above:Frontend: Quasar PWA}] (fe) {};
+
+    % backend
+    \node[box] (router) at (7.6,-3.2) {Router \code{/api/v1}\\+ auth middleware};
+    \node[box] (ctrl) at (7.6,-4.8) {Controllery\\(VineJS, transformery)};
+    \node[box] (svc) at (7.6,-6.4) {Služby\\Channel / Message / User};
+    \node[box] (models) at (7.6,-8) {Lucid modely};
+    \node[box] (rt) at (11.8,-3.2) {RealtimeService\\socket.io server};
+    \node[box] (sched) at (11.8,-8) {Plánovač\\(mazanie kanálov)};
+    \node[group, fit=(router)(ctrl)(svc)(models)(rt)(sched),
+      label={[font=\bfseries]above:Backend: AdonisJS}] (be) {};
+
+    % databáza
+    \node[draw, cylinder, shape border rotate=90, aspect=0.25,
+      minimum width=3cm, minimum height=1.4cm, align=center, font=\small]
+      (db) at (7.6,-10.4) {PostgreSQL\\(vývoj: SQLite)};
+
+    % väzby vo frontende
+    \draw[both] (pages) -- (stores);
+    \draw[arr] (stores.south -| tuyau) -- (tuyau);
+    \draw[both] (stores.south -| sio) -- (sio);
+    \draw[arr] (stores) -- (sw);
+
+    % REST
+    \draw[arr] (tuyau) -- node[lbl, above] {HTTP REST}
+      node[lbl, below] {Bearer token} (router);
+
+    % WebSocket
+    \draw[both] (sio.west) -- (-3.4,-3.2) -- (-3.4,1.6)
+      -- node[lbl, above] {WebSocket (socket.io): udalosti \code{message:*},
+      \code{channel:*}, \code{user:status}, \code{typing}} (11.8,1.6)
+      -- (rt.north);
+
+    % väzby v backende
+    \draw[arr] (router) -- (ctrl);
+    \draw[arr] (ctrl) -- (svc);
+    \draw[arr] (svc) -- (models);
+    \draw[arr] (svc.east) -| node[lbl, pos=0.75, right] {udalosti\\po commite}
+      (rt.south);
+    \draw[arr] (sched) -- (svc);
+    \draw[both] (models) -- (db);
+  \end{tikzpicture}}
+  \caption{Komponenty aplikácie a ich komunikácia}
+  \label{fig:arch}
+\end{figure}
+
+\subsection{Backend}
+
+\begin{itemize}
+  \item \textbf{Router} (\code{start/routes.ts}) definuje REST rozhranie pod
+        prefixom \code{/api/v1}. Chránené cesty prechádzajú middlewarom
+        \code{auth}. Zdroje sa adresujú identifikátorom
+        (\code{/channels/:id/messages}); meno kanála sa ako vstup prijíma iba
+        pri \code{POST /channels/join}, kde ho používateľ napíše.
+  \item \textbf{Controllery} iba validujú vstup (VineJS) a serializujú
+        výstup cez \textbf{transformery}, ktoré určujú, ktoré polia modelu sa
+        dostanú von. Každá odpoveď má tvar \code{{ data: ... }}.
+  \item \textbf{Služby} (\code{app/services}) obsahujú pravidlá aplikácie:
+        \code{ChannelService} (príkazy \code{/join}, \code{/invite},
+        \code{/revoke}, \code{/kick}, \code{/cancel}, \code{/quit}, mazanie
+        neaktívnych kanálov), \code{MessageService} (odoslanie, úprava,
+        mazanie, reakcie, história), \code{UserService} a
+        \code{AvatarService}. Zmeny v databáze prebiehajú v transakciách.
+  \item \textbf{RealtimeService} drží socket.io server. Každý pripojený
+        socket je v miestnosti \code{user:<id>} a v miestnosti
+        \code{channel:<id>} pre každý kanál, ktorého je členom. Služby po
+        úspešnom commite posielajú udalosti do týchto miestností.
+  \item \textbf{Plánovač} (\code{start/scheduler.ts}) raz za hodinu zmaže
+        kanály bez novej správy za posledných 30 dní.
+\end{itemize}
+
+\subsection{Frontend}
+
+\begin{itemize}
+  \item \textbf{Stránky} sú definované podľa súborov
+        (\code{src/pages}): \code{auth/login}, \code{auth/register},
+        \code{channels/[name]} (okno kanála), úvodná stránka a stránka 404.
+        Rozloženie chatu tvorí hlavička, zoznam kanálov (\code{q-drawer}) a
+        fixný príkazový riadok.
+  \item \textbf{Pinia stores}: \code{auth-store} (prihlásený používateľ,
+        stav, nastavenia), \code{users-store} (verejné profily ostatných),
+        \code{chat-store} (kanály, členovia, správy, príkazy, resync).
+  \item \textbf{Tuyau klient} (\code{src/lib/client.ts}) volá REST API s
+        typmi odvodenými z backendu, takže zmena v API sa prejaví ako chyba
+        pri kontrole typov frontendu.
+  \item \textbf{Boot súbory} pripájajú socket po prihlásení
+        (\code{boot/socket.ts}), spracúvajú chyby API a klik na notifikáciu
+        v service workeri.
+\end{itemize}
+
+\subsection{Tok odoslania správy}
+
+Obrázok~\ref{fig:seq} ukazuje, ako sa správa dostane k ostatným členom
+kanála. Správa sa odosiela cez REST, takže validácia, kontrola členstva a
+transakcia sú na jednom mieste; socket.io slúži iba na doručenie.
+
+\begin{figure}[H]
+  \centering
+  \resizebox{\linewidth}{!}{%
+  \begin{tikzpicture}[
+      actor/.style={draw, rounded corners, fill=white, minimum width=2.9cm,
+        minimum height=0.8cm, align=center, font=\small},
+      msg/.style={-{Stealth}, thick},
+      ret/.style={-{Stealth}, thick, dashed},
+      lbl/.style={font=\scriptsize, align=center, above, fill=white,
+        inner sep=1pt},
+      note/.style={font=\scriptsize, align=left, right}
+    ]
+    \foreach \x/\n/\t in {0/a/{Odosielateľ\\(Quasar)},
+                          4.4/b/{MessagesController},
+                          8.8/c/{MessageService},
+                          13.2/d/{Databáza},
+                          17.6/e/{socket.io\\ostatní členovia}} {
+      \node[actor] (\n) at (\x,0) {\t};
+      \draw[gray] (\x,-0.4) -- (\x,-9.6);
+    }
+
+    \draw[msg] (0,-1.3) -- node[lbl] {\code{POST /channels/:id/messages}} (4.4,-1.3);
+    \draw[msg] (4.4,-1.9) -- ++(0.5,0) -- ++(0,-0.5) -- (4.4,-2.4);
+    \node[note] at (4.9,-2.15) {validácia (VineJS)};
+    \draw[msg] (4.4,-3.1) -- node[lbl] {\code{send(user, channelId, content)}} (8.8,-3.1);
+    \draw[msg] (8.8,-3.9) -- node[lbl] {kontrola členstva} (13.2,-3.9);
+    \draw[msg] (8.8,-5.0) -- node[lbl] {transakcia: INSERT správy\\
+      a zmienok, \code{last_activity_at}} (13.2,-5.0);
+    \draw[ret] (13.2,-5.7) -- node[lbl] {commit} (8.8,-5.7);
+    \draw[msg] (8.8,-6.5) -- node[lbl] {\code{message:new} do miestnosti
+      \code{channel:<id>}} (17.6,-6.5);
+    \draw[ret] (8.8,-7.3) -- node[lbl] {správa} (4.4,-7.3);
+    \draw[ret] (4.4,-8.1) -- node[lbl] {\code{201 { data: message }}} (0,-8.1);
+    \draw[msg] (17.6,-8.6) -- ++(0.5,0) -- ++(0,-0.5) -- (17.6,-9.1);
+    \node[note] at (18.1,-8.85) {notifikácia, ak aplikácia\\nie je viditeľná};
+  \end{tikzpicture}}
+  \caption{Sekvenčný diagram odoslania správy}
+  \label{fig:seq}
+\end{figure}
+
+\subsection{Udalosti v reálnom čase}
+
+\begin{tabularx}{\linewidth}{@{}P{4.2cm}P{2.6cm}L@{}}
+  \toprule
+  \textbf{Udalosť} & \textbf{Miestnosť} & \textbf{Význam} \\
+  \midrule
+  \code{message:new}, \code{message:updated}, \code{message:deleted},
+  \code{message:reactions} & \code{channel:<id>} &
+  Nová, upravená alebo zmazaná správa, zmena reakcií. \\
+  \code{typing} & \code{channel:<id>} &
+  Rozpísaný text člena kanála (klient $\rightarrow$ server $\rightarrow$
+  ostatní členovia). Posiela sa ako \emph{volatile}, offline sa zahodí. \\
+  \code{channel:invited}, \code{channel:added} & \code{user:<id>} &
+  Pozvánka do kanála, pridanie kanála do zoznamu. \\
+  \code{channel:removed}, \code{channel:deleted} &
+  \code{user:<id>}, \code{channel:<id>} &
+  Odobratie (\code{revoked}, \code{banned}) alebo zrušenie kanála. \\
+  \code{user:status} & kanály používateľa &
+  Zmena stavu online / DND / offline. \\
+  \bottomrule
+\end{tabularx}
+
+\subsection{Stav offline a notifikácie}
+
+V stave offline klient odpojí socket, takže mu neprichádzajú žiadne udalosti.
+Po návrate do stavu online (alebo po obnovení spojenia) zavolá
+\code{chat-store.resync()}: znova načíta zoznam kanálov a v každom otvorenom
+kanáli dotiahne správy za poslednou načítanou správou pomocou kurzora
+\code{after}.
+
+Notifikácia (Notification API, v PWA cez service worker) sa zobrazí iba vtedy,
+keď aplikácia nie je viditeľná (\code{AppVisibility}), správa nie je od
+používateľa samotného, používateľ nie je v stave DND a pri nastavení „iba
+zmienky`` správa obsahuje jeho \code{@nickname}. Keď je aplikácia viditeľná,
+o správach v iných kanáloch informuje toast (\code{Notify}).
+
+% =====================================================================
+\section{Návrhové rozhodnutia}
+\label{sec:decisions}
+
+\subsection{Komunikácia v reálnom čase: socket.io}
+
+Zvažovali sme \code{@adonisjs/transmit} a socket.io. Transmit používa
+Server-Sent Events, teda iba smer server $\rightarrow$ klient; indikátor
+písania by potreboval samostatnú HTTP požiadavku pri každom stlačení klávesu.
+socket.io poskytuje obojsmerné spojenie, miestnosti (\code{channel:<id>},
+\code{user:<id>}), overenie pri pripojení (token v handshake), automatické
+obnovenie spojenia a \emph{volatile} správy pre indikátor písania. Server je
+pripojený k HTTP serveru AdonisJS (\code{start/socket.ts}), takže beží na
+rovnakom porte. Udalosti sú typované spoločným rozhraním
+(\code{ServerToClientEvents}, \code{ClientToServerEvents}), ktoré importuje
+aj frontend.
+
+Správy sa \emph{odosielajú} cez REST a socket.io ich iba \emph{doručuje}.
+Validácia, autorizácia a transakcie sú tak na jednom mieste a odoslanie má
+jasnú odpoveď (201 alebo chyba).
+
+\subsection{Autentifikácia: opaque access tokeny}
+
+Používame \code{DbAccessTokensProvider} z \code{@adonisjs/auth}. Token je v
+databáze uložený iba ako hash a pri odhlásení sa zmaže, takže ho na rozdiel
+od JWT možno okamžite zneplatniť. Na rozdiel od session cookies nevyžaduje
+nastavovanie cookies medzi rôznymi doménami frontendu a backendu a ten istý
+token sa použije pri pripojení socketu.
+
+\subsection{Typovo bezpečný klient: Tuyau}
+
+AdonisJS generuje z ciest register typov (\code{.adonisjs/}), ktorý frontend
+importuje cez workspace balík \code{@cisco-disco/backend}. Tuyau klient
+z neho odvodí parametre aj odpovede každej cesty. Zmena API sa tak prejaví
+pri kontrole typov frontendu, nie až za behu. Preto je projekt monorepo
+(pnpm workspace, Turborepo spúšťa úlohy v oboch aplikáciách).
+
+\subsection{História správ: stránkovanie kurzorom}
+
+Infinite scroll načítava správy po 50 smerom do minulosti. Namiesto
+\code{OFFSET} používame kurzor (\code{created_at} + \code{id}), pretože
+offset sa pri pribúdaní nových správ posúva (duplicitné alebo vynechané
+správy) a pri veľkej histórii je pomalý. Dopyt
+\code{WHERE (created_at, id) < kurzor ORDER BY created_at DESC, id DESC}
+číta priamo zo zloženého indexu \code{(channel_id, created_at, id)}. Ten istý
+mechanizmus so smerom \code{after} slúži na dotiahnutie zmeškaných správ po
+návrate z offline.
+
+\subsection{Identifikátory UUID}
+
+Primárne kľúče sú UUID generované v aplikácii. Nedajú sa uhádnuť
+postupným zvyšovaním a dajú sa použiť v URL API. Adresy na frontende
+používajú meno kanála, pretože sú určené ľuďom; store ho prekladá na
+identifikátor.
+
+\subsection{Šifrovanie obsahu správ}
+
+Text správy sa pri uložení šifruje službou \code{encryption} z AdonisJS
+(AES-256-GCM, kľúč \code{APP_KEY}) a pri načítaní dešifruje
+(\code{prepare}/\code{consume} na stĺpci modelu). Únik databázy tak sám osebe
+neprezradí obsah správ. Cenou je, že v obsahu nie je možné vyhľadávať
+priamo v databáze, čo aplikácia nepotrebuje.
+
+\subsection{Oznámenia ako správy, priame správy ako kanály}
+
+Udalosti kanála (pripojenie, odchod, hlasovanie o vyhodení, ban) sú správy
+typu \code{general}. Zobrazujú sa v histórii na správnom mieste a doručujú
+sa rovnakou cestou ako bežné správy. Priama správa je kanál typu
+\code{direct}, takže história, notifikácie aj indikátor písania fungujú bez
+ďalšieho kódu.
+
+\subsection{Vyhadzovanie a ban}
+
+Hlasy sú v tabuľke \code{kick_votes} s unikátnym indexom na trojici
+(kanál, cieľ, hlasujúci). Keď hlasujú 3 rôzni členovia, záznam v
+\code{channel_members} dostane stav \code{banned}. Riadok zostáva, takže
+\code{/join} ban rozpozná; \code{/invite} od správcu ban zruší.
+
+\subsection{Mazanie neaktívnych kanálov}
+
+Plánovač je obyčajný \code{setInterval} v procese servera
+(\code{start/scheduler.ts}), ktorý raz za hodinu zmaže kanály s
+\code{last_activity_at} starším ako 30 dní. Presnosť na hodinu zadaniu
+stačí, a preto sme nepridávali knižnicu na plánovanie úloh ani samostatný
+proces.
+
+\subsection{Použité knižnice}
+
+\begin{tabularx}{\linewidth}{@{}P{4.3cm}L@{}}
+  \toprule
+  \textbf{Knižnica} & \textbf{Dôvod} \\
+  \midrule
+  \multicolumn{2}{@{}l}{\textit{Backend}} \\
+  \code{@adonisjs/auth}, \code{lucid}, \code{cors}, \code{shield},
+  \code{session} & Oficiálne balíky AdonisJS (autentifikácia, ORM a
+  migrácie, CORS, bezpečnostné hlavičky; session je súčasť štartovacej
+  šablóny). \\
+  \code{@vinejs/vine} & Validácia vstupov, odporúčaná knižnica AdonisJS. \\
+  \code{@tuyau/core} & Typovo bezpečný klient a generovanie typov ciest. \\
+  \code{socket.io} & Komunikácia v reálnom čase (pozri vyššie). \\
+  \code{luxon} & Práca s dátumami, ktorú používa Lucid. \\
+  \code{pg}, \code{better-sqlite3} & Ovládače databáz PostgreSQL a SQLite. \\
+  \code{reflect-metadata} & Metadáta pre dekorátory modelov Lucid. \\
+  \code{@japa/*} & Testy (oficiálny testovací framework AdonisJS). \\
+  \midrule
+  \multicolumn{2}{@{}l}{\textit{Frontend}} \\
+  \code{pinia} & Správa stavu, odporúčaná pre Vue 3. \\
+  \code{vue-router} & Smerovanie, stránky definované podľa súborov. \\
+  \code{vue-i18n} & Preklady textov rozhrania. \\
+  \code{@quasar/extras} & Ikony a písma pre komponenty Quasar. \\
+  \code{socket.io-client} & Klient pre socket.io. \\
+  \code{@tuyau/core} & Typovo bezpečné volania REST API. \\
+  \midrule
+  \multicolumn{2}{@{}l}{\textit{Nástroje}} \\
+  pnpm, Turborepo & Monorepo a spúšťanie úloh v oboch aplikáciách. \\
+  ESLint, Prettier, oxlint, oxfmt & Kontrola a formátovanie kódu. \\
+  \bottomrule
+\end{tabularx}
+
+% =====================================================================
+\section{Snímky obrazovky}
+
+% TODO: skontrolovať popisy, prípadne pridať snímku notifikácie
+% a mobilného zobrazenia
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{homepage.png}
+  \caption{Úvodná stránka}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{empty_layout.png}
+  \caption{Rozloženie chatu: zoznam kanálov, hlavička a príkazový riadok}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{message_editing.png}
+  \caption{Úprava správy}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{commands_list.png}
+  \caption{Zoznam príkazov v príkazovom riadku}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{members_list.png}
+  \caption{Zoznam členov kanála (\code{/list})}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{typing_indicator.png}
+  \caption{Indikátor písania a rozpísaný text v reálnom čase}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{user_settings.png}
+  \caption{Nastavenia používateľa}
+\end{figure}
+
+\end{document}
