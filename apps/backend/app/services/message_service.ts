@@ -120,7 +120,6 @@ export default class MessageService {
       await message.related('mentions').sync(mentioned, true, trx)
     })
 
-    // the clients replace the whole message, so it must keep its reactions
     await message.load('author')
     await message.load('reactions')
     await realtime.messageUpdated(message)
@@ -132,7 +131,8 @@ export default class MessageService {
     await this.channelService.ensureMember(user, channel)
 
     const message = await this.findVisible(channel, messageId)
-    if (message.authorId !== user.id && !this.channelService.isAdmin(user, channel)) {
+    const isAdmin = !channel.isDirect && this.channelService.isAdmin(user, channel)
+    if (message.authorId !== user.id && !isAdmin) {
       throw new Exception('You can only delete your own messages', {
         status: 403,
         code: 'E_NOT_MESSAGE_AUTHOR',
@@ -178,6 +178,7 @@ export default class MessageService {
     const message = await Message.query()
       .where('id', messageId)
       .where('channel_id', channel.id)
+      .where('type', 'simple')
       .whereNull('deleted_at')
       .first()
     if (!message) {

@@ -27,6 +27,25 @@
       </div>
     </div>
 
+    <div
+      v-if="chat.editing"
+      class="edit-banner row no-wrap items-center q-mb-xs"
+    >
+      <q-icon name="edit" size="20px" class="q-mr-sm" />
+      <div class="col" style="min-width: 0">
+        <div class="text-caption text-weight-bold">Editing message</div>
+        <div class="ellipsis edit-banner-text">{{ chat.editing.content }}</div>
+      </div>
+      <q-btn
+        flat
+        dense
+        round
+        icon="close"
+        aria-label="Cancel editing"
+        @click="chat.stopEditing()"
+      />
+    </div>
+
     <q-input
       ref="inputRef"
       v-model="text"
@@ -39,16 +58,16 @@
       @keydown="onKeydown"
     >
       <template #prepend>
-        <q-icon :name="isCommand ? 'terminal' : 'chat'" />
+        <q-icon :name="inputIcon" />
       </template>
       <template #append>
         <q-btn
           flat
           dense
           round
-          icon="send"
+          :icon="chat.editing ? 'check' : 'send'"
           color="white"
-          aria-label="Send"
+          :aria-label="chat.editing ? 'Save' : 'Send'"
           :disable="!canSend"
           @click="submit"
         />
@@ -71,8 +90,8 @@ import type { QInput, QList } from "quasar";
 import { COMMANDS } from "@/lib/commands";
 import { socket } from "@/lib/socket";
 import { useChatStore } from "@/stores/chat-store";
+import type { Message } from "@/types/api";
 
-// the others get my draft at most this often while I type
 const DRAFT_INTERVAL_MS = 300;
 
 const props = defineProps<{ channel: string | null }>();
@@ -84,28 +103,41 @@ const inputRef = useTemplateRef<QInput>("inputRef");
 const suggestionList = useTemplateRef<QList>("suggestionList");
 
 const text = ref("");
-// highlighted suggestion, moved with the arrow keys
 const activeIndex = ref(0);
-// Esc hides the suggestions until the text changes again
 const dismissed = ref(false);
 
-const isCommand = computed(() => text.value.trimStart().startsWith("/"));
-
-// Without an open channel only commands make sense
-const canSend = computed(
-  () => text.value.trim() !== "" && (isCommand.value || props.channel !== null)
+const isCommand = computed(
+  () => !chat.editing && text.value.trimStart().startsWith("/")
 );
 
-const placeholder = computed(() =>
-  props.channel
+const saving = ref(false);
+
+const canSend = computed(() => {
+  if (text.value.trim() === "" || saving.value) {
+    return false;
+  }
+  return chat.editing !== null || isCommand.value || props.channel !== null;
+});
+
+const placeholder = computed(() => {
+  if (chat.editing) {
+    return "Edit message";
+  }
+  return props.channel
     ? `Type / for commands`
-    : "Type /join channelName to get started"
-);
+    : "Type /join channelName to get started";
+});
 
-// Show suggestions only while the command name itself is being typed
+const inputIcon = computed(() => {
+  if (chat.editing) {
+    return "edit";
+  }
+  return isCommand.value ? "terminal" : "chat";
+});
+
 const suggestions = computed(() => {
   const value = text.value.trimStart();
-  if (!value.startsWith("/") || value.includes(" ")) {
+  if (!isCommand.value || value.includes(" ")) {
     return [];
   }
   return COMMANDS.filter(command => command.usage.startsWith(value));
@@ -120,7 +152,6 @@ const showSuggestions = computed(
   () => suggestions.value.length > 0 && !dismissed.value
 );
 
-// a new filter result starts again from the first match
 watch(suggestions, () => {
   activeIndex.value = 0;
 });
@@ -130,16 +161,31 @@ watch(text, () => {
   sendDraft();
 });
 
-// "X is typing": the members of the open channel see my draft live.
-// Commands are not shown, their draft is sent as "" (stopped typing).
+let draftBeforeEdit = "";
+
+watch(
+  () => chat.editing,
+  async (message, previous) => {
+    if (message) {
+      if (!previous) {
+        draftBeforeEdit = text.value;
+      }
+      text.value = message.content;
+      await nextTick();
+      inputRef.value?.focus();
+    } else if (previous) {
+      text.value = draftBeforeEdit;
+      draftBeforeEdit = "";
+    }
+  }
+);
+
 let lastSentAt = 0;
 let lastSent = { channelId: "", text: "" };
 let pendingDraft: ReturnType<typeof setTimeout> | undefined;
 
 function sendDraft() {
   clearTimeout(pendingDraft);
-  // too soon after the last one: send once the interval is over,
-  // with whatever the text is by then
   const wait = lastSentAt + DRAFT_INTERVAL_MS - Date.now();
   if (wait > 0) {
     pendingDraft = setTimeout(sendDraft, wait);
@@ -150,7 +196,7 @@ function sendDraft() {
   if (!channelId) {
     return;
   }
-  emitDraft(channelId, isCommand.value ? "" : text.value);
+  emitDraft(channelId, isCommand.value || chat.editing ? "" : text.value);
 }
 
 function emitDraft(channelId: string, draft: string) {
@@ -159,12 +205,10 @@ function emitDraft(channelId: string, draft: string) {
   }
   lastSentAt = Date.now();
   lastSent = { channelId, text: draft };
-  // volatile: dropped while offline instead of sent late after reconnecting
   // https://socket.io/docs/v4/emitting-events/#volatile-events
   socket.volatile.emit("typing", { channelId, text: draft });
 }
 
-// Tells the channel I left that I stopped typing there
 function stopDraft() {
   clearTimeout(pendingDraft);
   if (lastSent.text !== "") {
@@ -172,10 +216,14 @@ function stopDraft() {
   }
 }
 
-watch(() => props.channel, stopDraft);
-onBeforeUnmount(stopDraft);
+function leaveChannel() {
+  stopDraft();
+  chat.stopEditing();
+}
 
-// Keep the highlighted row visible when the list scrolls
+watch(() => props.channel, leaveChannel);
+onBeforeUnmount(leaveChannel);
+
 watch(activeIndex, async () => {
   await nextTick();
   const el = suggestionList.value?.$el as HTMLElement | undefined;
@@ -188,9 +236,13 @@ function moveActive(step: number) {
   activeIndex.value = (activeIndex.value + step + count) % count;
 }
 
-// While suggestions are open: arrows move, Enter/Tab pick, Esc closes
-// Otherwise Enter sends and Shift+Enter inserts a new line
 function onKeydown(event: KeyboardEvent) {
+  if (chat.editing && event.key === "Escape") {
+    event.preventDefault();
+    chat.stopEditing();
+    return;
+  }
+
   if (showSuggestions.value) {
     const active = suggestions.value[activeIndex.value];
     switch (event.key) {
@@ -213,7 +265,6 @@ function onKeydown(event: KeyboardEvent) {
         if (event.shiftKey || !active) {
           break;
         }
-        // "/list" typed in full runs right away, "/li" completes first
         if (text.value.trim() !== commandName(active.usage)) {
           event.preventDefault();
           pickSuggestion(active.usage);
@@ -229,13 +280,16 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-// "/join channelName [private]" -> "/join"
 function commandName(usage: string) {
   return usage.split(" ")[0]!;
 }
 
 async function submit() {
   if (!canSend.value) {
+    return;
+  }
+  if (chat.editing) {
+    await saveEdit(chat.editing);
     return;
   }
   const value = text.value.trim();
@@ -245,7 +299,6 @@ async function submit() {
     try {
       await chat.sendMessage(props.channel!, value);
     } catch (error) {
-      // give the text back unless something new was typed meanwhile
       if (text.value === "") {
         text.value = value;
       }
@@ -262,6 +315,18 @@ async function submit() {
     await router.push(result.navigateTo);
   }
 }
+
+async function saveEdit(message: Message) {
+  saving.value = true;
+  try {
+    await chat.editMessage(message, text.value.trim());
+  } finally {
+    saving.value = false;
+  }
+  if (chat.editing?.id === message.id) {
+    chat.stopEditing();
+  }
+}
 </script>
 
 <style scoped>
@@ -270,6 +335,18 @@ async function submit() {
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: var(--radius-lg);
   overflow: hidden;
+}
+
+.edit-banner {
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md);
+  background: #2f3572;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-left: 3px solid #c9cdff;
+  border-radius: var(--radius-lg);
+}
+
+.edit-banner-text {
+  opacity: 0.7;
 }
 
 .suggestion-items {

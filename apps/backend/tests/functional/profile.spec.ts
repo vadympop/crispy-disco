@@ -14,7 +14,6 @@ async function createUser(base: string) {
   return User.create({ nickname, email: `${nickname}@example.com`, password: 'secret123' })
 }
 
-// The first bytes of a JPEG (SOI + JFIF header): enough for the type check
 const JPEG = Buffer.from([
   0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01,
   0x00, 0x01, 0x00, 0x00, 0xff, 0xd9,
@@ -109,7 +108,6 @@ test.group('Profile / avatar', (group) => {
   group.each.setup(() => testUtils.db().wrapInGlobalTransaction())
 
   const avatars = new AvatarService()
-  // the database is rolled back after each test, the files have to be removed by hand
   const created: string[] = []
   group.teardown(async () => {
     await Promise.all(

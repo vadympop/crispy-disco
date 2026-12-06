@@ -11,22 +11,16 @@ import { client } from "@/lib/client";
 import { useAuthStore } from "@/stores/auth-store";
 import { parseCommand } from "@/lib/commands";
 
-// messages per history request (the infinite scroll loads one page at a time)
 const PAGE_SIZE = 30;
-// messages per request when catching up after a reconnect (the server max)
 const CATCH_UP_PAGE_SIZE = 100;
-// a draft disappears when its author sends no update for this long
-// (closed the tab, lost the connection, or just stopped typing)
 const DRAFT_TIMEOUT_MS = 5000;
 
-// What another member is writing in a channel right now
 export interface TypingDraft {
   userId: string;
   nickname: string;
   text: string;
 }
 
-// What the UI should do after a command ran
 export interface CommandResult {
   navigateTo?: string;
   showMembers?: boolean;
@@ -42,18 +36,15 @@ function notifyInfo(message: string) {
 
 export const useChatStore = defineStore("chat", () => {
   const auth = useAuthStore();
-  // Filled from the API by fetchChannels()
   const channels = ref<Channel[]>([]);
   const isLoadingChannels = ref(false);
-  // channel id -> the drafts of the other members, in the order they started
   const drafts = ref<Record<string, TypingDraft[]>>({});
-  // "channelId:userId" -> the timer that removes that draft, not reactive
   const draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  // channel id -> the loaded part of its history, oldest first
   const messagesByChannel = ref<Record<string, Message[]>>({});
 
-  // Invited channels are pinned to the top, the rest by latest activity
+  const editing = ref<Message | null>(null);
+
   const sortedChannels = computed(() =>
     [...channels.value].sort((a, b) => {
       if (a.invited !== b.invited) {
@@ -63,7 +54,6 @@ export const useChatStore = defineStore("chat", () => {
     })
   );
 
-  // Loads the channels the logged-in user is a member of or invited to
   async function fetchChannels() {
     isLoadingChannels.value = true;
     try {
@@ -78,8 +68,6 @@ export const useChatStore = defineStore("chat", () => {
     return channels.value.find(channel => channel.name === name);
   }
 
-  // The other person in a direct chat; undefined for normal channels.
-  // The server sends the members only for direct chats.
   function directPartner(channel: Channel) {
     if (!channel.isDirect) {
       return undefined;
@@ -87,12 +75,10 @@ export const useChatStore = defineStore("chat", () => {
     return channel.members?.find(member => member.id !== auth.userId);
   }
 
-  // Direct chats are titled with the other person's nick, channels with theirs
   function channelTitle(channel: Channel): string {
     return directPartner(channel)?.nickname ?? channel.name;
   }
 
-  // How a channel is referred to in sentences: "#general" or "Ed Horvath"
   function channelLabel(name: string): string {
     const channel = findChannel(name);
     if (!channel) {
@@ -101,12 +87,10 @@ export const useChatStore = defineStore("chat", () => {
     return channel.isDirect ? channelTitle(channel) : `#${channel.name}`;
   }
 
-  // In a direct chat both people can delete it, like the server allows
   function isAdmin(channel: Channel) {
     return channel.isDirect || channel.creator.id === auth.userId;
   }
 
-  // Adds the channel, or replaces the one with the same name
   function upsertChannel(channel: Channel) {
     const index = channels.value.findIndex(c => c.name === channel.name);
     if (index === -1) {
@@ -116,7 +100,6 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
-  // The members of a channel, always fresh from the server (/list)
   async function fetchMembers(channelName: string): Promise<PublicProfile[]> {
     const channel = findChannel(channelName);
     if (!channel) {
@@ -128,14 +111,11 @@ export const useChatStore = defineStore("chat", () => {
     return result.data;
   }
 
-  // The loaded messages of a channel, oldest first
   function messagesOf(channelName: string): Message[] {
     const channel = findChannel(channelName);
     return channel ? (messagesByChannel.value[channel.id] ?? []) : [];
   }
 
-  // Loads the page before the oldest loaded message, or the newest page
-  // the first time. Returns false when the channel has no older messages.
   async function loadOlder(channelName: string): Promise<boolean> {
     const channel = findChannel(channelName);
     if (!channel) {
@@ -149,8 +129,6 @@ export const useChatStore = defineStore("chat", () => {
     });
     const { messages, hasMore } = result.data;
 
-    // read again after the request: the socket may have added a message,
-    // which can then also be on this page
     const loaded = messagesByChannel.value[channel.id] ?? [];
     const loadedIds = new Set(loaded.map(message => message.id));
     messagesByChannel.value[channel.id] = [
@@ -160,16 +138,15 @@ export const useChatStore = defineStore("chat", () => {
     return hasMore;
   }
 
-  // Adds a new message at the end of its channel, once. Used for my own
-  // messages and for the ones that arrive over the socket.
   function addMessage(message: Message) {
     const loaded = messagesByChannel.value[message.channelId] ?? [];
     if (loaded.some(m => m.id === message.id)) {
       return;
     }
     messagesByChannel.value[message.channelId] = [...loaded, message];
-    // the draft became this message
-    removeDraft(message.channelId, message.author.id);
+    if (message.type === "simple") {
+      removeDraft(message.channelId, message.author.id);
+    }
 
     const channel = channels.value.find(c => c.id === message.channelId);
     if (channel && message.createdAt) {
@@ -177,7 +154,6 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
-  // message:updated, the author edited a message
   function onMessageUpdated(message: Message) {
     const loaded = messagesByChannel.value[message.channelId] ?? [];
     const index = loaded.findIndex(m => m.id === message.id);
@@ -186,7 +162,6 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
-  // message:deleted, the author or the admin deleted a message
   function onMessageDeleted(channelId: string, messageId: string) {
     const loaded = messagesByChannel.value[channelId];
     if (loaded) {
@@ -194,9 +169,53 @@ export const useChatStore = defineStore("chat", () => {
         m => m.id !== messageId
       );
     }
+    if (editing.value?.id === messageId) {
+      stopEditing();
+    }
   }
 
-  // message:reactions, someone added or removed a reaction
+  function canEdit(message: Message): boolean {
+    return message.author.id === auth.userId;
+  }
+
+  function startEditing(message: Message) {
+    editing.value = message;
+  }
+
+  function stopEditing() {
+    editing.value = null;
+  }
+
+  async function editMessage(message: Message, content: string) {
+    if (content === message.content) {
+      return;
+    }
+    const result = await client.api.messages.update({
+      params: { id: message.channelId, messageId: message.id },
+      body: { content }
+    });
+    onMessageUpdated(result.data);
+  }
+
+  function canDelete(message: Message): boolean {
+    if (message.author.id === auth.userId) {
+      return true;
+    }
+    const channel = channels.value.find(c => c.id === message.channelId);
+    return (
+      channel !== undefined &&
+      !channel.isDirect &&
+      channel.creator.id === auth.userId
+    );
+  }
+
+  async function deleteMessage(message: Message) {
+    await client.api.messages.destroy({
+      params: { id: message.channelId, messageId: message.id }
+    });
+    onMessageDeleted(message.channelId, message.id);
+  }
+
   function onMessageReactions(
     channelId: string,
     messageId: string,
@@ -220,7 +239,6 @@ export const useChatStore = defineStore("chat", () => {
     );
   }
 
-  // Adds my reaction, or removes it when I already reacted with it
   async function toggleReaction(message: Message, reaction: Reaction) {
     const params = {
       id: message.channelId,
@@ -230,7 +248,6 @@ export const useChatStore = defineStore("chat", () => {
     const result = hasReacted(message, reaction)
       ? await client.api.messageReactions.destroy({ params })
       : await client.api.messageReactions.store({ params });
-    // the socket event brings the same, this just doesn't wait for it
     onMessageReactions(message.channelId, message.id, result.data.reactions);
   }
 
@@ -248,8 +265,6 @@ export const useChatStore = defineStore("chat", () => {
     addMessage(result.data);
   }
 
-  // /join: joins a public channel, accepts an invite, or creates the channel.
-  // The server decides (private channels and bans are refused there).
   async function joinChannel(
     name: string,
     isPrivate: boolean
@@ -275,8 +290,6 @@ export const useChatStore = defineStore("chat", () => {
     return true;
   }
 
-  // Opens the direct chat with that user; the server creates it the first time.
-  // Returns the channel name to navigate to.
   async function startDirectChat(userId: string): Promise<string> {
     const result = await client.api.channels.direct({
       body: { userId }
@@ -289,9 +302,6 @@ export const useChatStore = defineStore("chat", () => {
     channels.value = channels.value.filter(channel => channel.name !== name);
   }
 
-  // Local cleanup once the user is no longer in the channel. Returns false
-  // when it was already gone: after /quit the server also sends
-  // channel:deleted to me, and whichever comes first shows the notice.
   function forgetChannel(name: string): boolean {
     const channel = findChannel(name);
     if (!channel) {
@@ -305,14 +315,12 @@ export const useChatStore = defineStore("chat", () => {
     return true;
   }
 
-  // /cancel: leave the channel. When the admin leaves, the server deletes it.
   async function leaveChannel(name: string): Promise<boolean> {
     const channel = findChannel(name);
     if (!channel) {
       return false;
     }
 
-    // read it before the channel is gone: "#general" or the other person's nick
     const label = channelLabel(name);
     const { channelDeleted } = await client.api.channels.cancel({
       params: { id: channel.id }
@@ -323,7 +331,6 @@ export const useChatStore = defineStore("chat", () => {
     return true;
   }
 
-  // /quit: the admin closes the channel (the server checks the admin rights)
   async function deleteChannel(name: string): Promise<boolean> {
     const channel = findChannel(name);
     if (!channel) {
@@ -338,22 +345,16 @@ export const useChatStore = defineStore("chat", () => {
     return true;
   }
 
-  // Socket events: the server tells me about changes other people made.
-  // The ones that remove a channel return its name, so the caller can
-  // leave its page if it is open.
 
-  // channel:invited, shown highlighted at the top of the list
   function onChannelInvited(channel: Channel) {
     upsertChannel(channel);
     notifyInfo(`You were invited to #${channel.name}`);
   }
 
-  // channel:added, someone opened a direct chat with me
   function onChannelAdded(channel: Channel) {
     upsertChannel(channel);
   }
 
-  // channel:removed, I was revoked (also an invite taken back) or banned
   function onChannelRemoved(
     channelId: string,
     reason: RemovedReason
@@ -371,20 +372,17 @@ export const useChatStore = defineStore("chat", () => {
     return channel.name;
   }
 
-  // channel:deleted, the admin quit or left, or the channel expired
   function onChannelDeleted(channelId: string): string | undefined {
     const channel = channels.value.find(c => c.id === channelId);
     if (!channel) {
       return undefined;
     }
-    // read it before the channel is gone, like in leaveChannel
     const label = channelLabel(channel.name);
     forgetChannel(channel.name);
     notifyInfo(`${label} was deleted`);
     return channel.name;
   }
 
-  // Accepting an invite is the same as joining the channel
   function acceptInvite(name: string): Promise<boolean> {
     return joinChannel(name, false);
   }
@@ -398,10 +396,6 @@ export const useChatStore = defineStore("chat", () => {
     removeChannel(name);
   }
 
-  // I changed my nickname or picture (others see it after a reload).
-  // Everything points to users by id, so only the copies embedded in the
-  // loaded messages and channels need the new values.
-  // Old "@nick" mentions in texts stay as written.
   function onUserUpdated(user: UserSummary) {
     const update = (target: UserSummary) => {
       if (target.id === user.id) {
@@ -419,11 +413,7 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
-  // The moderation commands send the nick as typed. The server finds the
-  // user and checks the rules (admin rights, channel type, bans, votes),
-  // its error messages are shown by the api-errors boot file.
 
-  // /invite: the admin can also invite a banned user, which lifts the ban
   async function invite(channel: Channel, nickname: string) {
     const result = await client.api.channels.invite({
       params: { id: channel.id },
@@ -436,7 +426,6 @@ export const useChatStore = defineStore("chat", () => {
     );
   }
 
-  // /revoke: the admin removes a member or an invite of a private channel
   async function revoke(channel: Channel, nickname: string) {
     await client.api.channels.revoke({
       params: { id: channel.id },
@@ -445,18 +434,15 @@ export const useChatStore = defineStore("chat", () => {
     notifyInfo(`${nickname} was removed from #${channel.name}`);
   }
 
-  // /kick: a vote from a member, an instant permanent ban from the admin
   async function kick(channel: Channel, nickname: string) {
     const result = await client.api.channels.kick({
       params: { id: channel.id },
       body: { nickname }
     });
     const { banned, votes, required } = result.data;
-    notifyInfo(
-      banned
-        ? `${nickname} is permanently banned from #${channel.name}`
-        : `Kick vote for ${nickname}: ${votes}/${required}`
-    );
+    if (!banned) {
+      notifyInfo(`Kick vote for ${nickname}: ${votes}/${required}`);
+    }
   }
 
   async function runCommand(
@@ -485,7 +471,6 @@ export const useChatStore = defineStore("chat", () => {
       return {};
     }
 
-    // A direct chat always stays between the two of you
     const isMembership = ["invite", "revoke", "kick"].includes(command.name);
     if (channel.isDirect && isMembership) {
       notifyError(`/${command.name} is not available in a direct chat`);
@@ -525,14 +510,11 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
-  // The drafts others are writing in a channel ("X is typing")
   function draftsOf(channelName: string): TypingDraft[] {
     const channel = findChannel(channelName);
     return channel ? (drafts.value[channel.id] ?? []) : [];
   }
 
-  // typing: the whole draft text, an empty one means they stopped
-  // (sent the message or deleted the text)
   function onTyping(
     channelId: string,
     user: { id: string; nickname: string },
@@ -547,8 +529,6 @@ export const useChatStore = defineStore("chat", () => {
       return;
     }
 
-    // read it back through the ref: the array `??=` returns is not the
-    // reactive proxy, and a push to it would not update the indicator
     drafts.value[channelId] ??= [];
     const list = drafts.value[channelId];
     const draft = list.find(d => d.userId === user.id);
@@ -558,7 +538,6 @@ export const useChatStore = defineStore("chat", () => {
       list.push({ userId: user.id, nickname: user.nickname, text });
     }
 
-    // every update starts the timeout again
     const key = `${channelId}:${user.id}`;
     clearTimeout(draftTimers.get(key));
     draftTimers.set(
@@ -578,9 +557,6 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
-  // While the socket was down (offline status, lost connection) the events
-  // were missed. Reloads the channel list and fetches the messages after
-  // the newest loaded one in every channel I am still in.
   async function resync() {
     await fetchChannels();
 
@@ -605,7 +581,6 @@ export const useChatStore = defineStore("chat", () => {
         query: { after, limit: CATCH_UP_PAGE_SIZE }
       });
       const { messages } = result.data;
-      // oldest first, so they land at the end in order
       for (const message of messages) {
         addMessage(message);
       }
@@ -614,7 +589,6 @@ export const useChatStore = defineStore("chat", () => {
     }
   }
 
-  // Forgets everything of the previous user after logout
   function reset() {
     channels.value = [];
     messagesByChannel.value = {};
@@ -623,6 +597,7 @@ export const useChatStore = defineStore("chat", () => {
     }
     draftTimers.clear();
     drafts.value = {};
+    stopEditing();
   }
 
   return {
@@ -642,6 +617,13 @@ export const useChatStore = defineStore("chat", () => {
     addMessage,
     onMessageUpdated,
     onMessageDeleted,
+    canDelete,
+    deleteMessage,
+    editing,
+    canEdit,
+    startEditing,
+    stopEditing,
+    editMessage,
     onMessageReactions,
     hasReacted,
     toggleReaction,

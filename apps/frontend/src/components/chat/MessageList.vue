@@ -1,6 +1,5 @@
 <template>
   <div ref="scrollArea" class="message-scroll scroll">
-    <!-- Quasar picks the closest ".scroll" parent (the div above) as the scroll target -->
     <q-infinite-scroll reverse :offset="250" @load="onLoad">
       <template #loading>
         <div class="row justify-center q-my-md">
@@ -15,11 +14,10 @@
         This is the beginning of {{ beginning }}
       </div>
 
-      <MessageItem
-        v-for="message in messages"
-        :key="message.id"
-        :message="message"
-      />
+      <template v-for="message in messages" :key="message.id">
+        <GeneralMessage v-if="message.type === 'general'" :message="message" />
+        <MessageItem v-else :message="message" />
+      </template>
     </q-infinite-scroll>
   </div>
 </template>
@@ -28,6 +26,7 @@
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useChatStore } from "@/stores/chat-store";
 import MessageItem from "@/components/chat/MessageItem.vue";
+import GeneralMessage from "@/components/chat/GeneralMessage.vue";
 
 const props = defineProps<{ channel: string }>();
 
@@ -44,11 +43,7 @@ const beginning = computed(() => {
 
 const messages = computed(() => chat.messagesOf(props.channel));
 
-// The infinite scroll also calls this on mount, while the list is still
-// empty, so the newest page comes from here too
 async function onLoad(_index: number, done: (stop?: boolean) => void) {
-  // a failed request stops the scroll (no retry loop), the error is
-  // shown by the api-errors boot file
   let stop = true;
   try {
     hasMore.value = await chat.loadOlder(props.channel);
@@ -68,7 +63,6 @@ async function scrollToBottom() {
 
 onMounted(scrollToBottom);
 
-// A new message at the end (not older ones at the start) -> follow it
 watch(
   () => messages.value.at(-1)?.id,
   () => void scrollToBottom()

@@ -1,6 +1,3 @@
-// Parsing of the command line input. Execution lives in the chat store,
-// this file only turns "/kick ed" into { name: "kick", args: ["ed"] }.
-
 export const COMMANDS = [
   {
     usage: "/join channelName [private]",

@@ -1,5 +1,4 @@
 <template>
-  <!-- Place inside the element that should open it (avatar, nick, list item) -->
   <q-menu
     anchor="bottom left"
     self="top left"
@@ -97,10 +96,8 @@ import UserAvatar from "@/components/chat/UserAvatar.vue";
 
 const props = defineProps<{
   nickName: string;
-  // when known, the profile is loaded from the server
   userId?: string;
 }>();
-// fired before leaving to another channel, so a parent dialog can close
 const emit = defineEmits<{ navigated: [] }>();
 
 const chat = useChatStore();
@@ -119,12 +116,10 @@ const user = computed(() => {
   return props.userId ? users.profiles[props.userId] : undefined;
 });
 
-// also known when the menu was opened on my own nick
 const userId = computed(
   () => props.userId ?? (isMe.value ? auth.userId : undefined)
 );
 
-// reload on every open, so the status and the stats are current
 async function loadProfile() {
   const id = userId.value;
   if (!id) {
@@ -140,7 +135,6 @@ const fullName = computed(() =>
   user.value ? `${user.value.firstName} ${user.value.lastName}` : props.nickName
 );
 const status = computed(() => statusOption(user.value?.status ?? "offline"));
-// zeros until the first load finishes
 const stats = computed(() => {
   const loaded = userId.value ? users.stats[userId.value] : undefined;
   return loaded ?? { messageCount: 0, sharedChannels: [] };

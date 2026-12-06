@@ -68,7 +68,6 @@ const chat = useChatStore();
 const members = ref<PublicProfile[]>([]);
 const isLoading = ref(false);
 
-// loaded on every open, members join and leave all the time
 async function loadMembers() {
   isLoading.value = true;
   try {

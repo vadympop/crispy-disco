@@ -6,10 +6,6 @@ import { REACTIONS, type Reaction } from '#validators/message'
 
 export type ReactionGroup = { reaction: Reaction; userIds: string[] }
 
-/**
- * Groups the reaction rows by reaction, in the order of the fixed list,
- * and leaves out the reactions nobody used.
- */
 export function groupReactions(message: Message): ReactionGroup[] {
   const rows = message.reactions ?? []
   return REACTIONS.map((reaction) => ({
@@ -26,6 +22,7 @@ export default class MessageTransformer extends BaseTransformer<Message> {
       ...this.pick(message, [
         'id',
         'channelId',
+        'type',
         'content',
         'parentMessageId',
         'createdAt',

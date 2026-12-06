@@ -1,5 +1,4 @@
 <template>
-  <!-- Exact height (not min-height) so MessageList can scroll inside the page -->
   <q-page :style-fn="fitHeight" class="column no-wrap">
     <q-banner v-if="auth.me?.status === 'offline'" dense class="offline-banner">
       <template #avatar><q-icon name="cloud_off" /></template>
@@ -45,7 +44,6 @@ const auth = useAuthStore();
 const name = computed(() => route.params.name);
 const channel = computed(() => chat.findChannel(name.value));
 
-// Quasar passes the header+footer offset; the page fills exactly the rest
 function fitHeight(offset: number, height: number) {
   return { height: `${height - offset}px` };
 }

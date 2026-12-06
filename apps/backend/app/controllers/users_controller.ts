@@ -25,7 +25,6 @@ export default class UsersController {
       return response.notFound({ message: 'This user has no profile picture' })
     }
 
-    // the url changes with every upload, so the file can be cached for long
     response.header('Cache-Control', 'public, max-age=31536000, immutable')
     return response.download(this.avatarService.pathOf(user.id))
   }

@@ -5,11 +5,11 @@ import { Exception } from '@adonisjs/core/exceptions'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import Channel from '#models/channel'
 import KickVote from '#models/kick_vote'
+import Message from '#models/message'
 import User from '#models/user'
 import realtime from '#services/realtime_service'
 
 export const CHANNEL_EXPIRY_DAYS = 30
-// kick votes from different members that ban a user in a public channel
 export const KICKS_TO_BAN = 3
 
 type MemberStatus = 'member' | 'invited' | 'banned'
@@ -70,7 +70,7 @@ export default class ChannelService {
   }
 
   async join(user: User, name: string, isPrivate = false) {
-    const { channelId, created } = await db.transaction(async (trx) => {
+    const { channelId, created, announcement } = await db.transaction(async (trx) => {
       const channel = await Channel.query({ client: trx }).where('name', name).forUpdate().first()
 
       if (!channel) {
@@ -84,7 +84,7 @@ export default class ChannelService {
           { client: trx }
         )
         await newChannel.related('members').attach({ [user.id]: { status: 'member' } }, trx)
-        return { channelId: newChannel.id, created: true }
+        return { channelId: newChannel.id, created: true, announcement: null }
       }
 
       const status = await this.statusOf(user, channel)
@@ -96,9 +96,14 @@ export default class ChannelService {
         })
       }
 
+      if (status === 'member') {
+        // already in it, nothing changes
+        return { channelId: channel.id, created: false, announcement: null }
+      }
+
       if (status === 'invited') {
         await this.setStatus(user, channel, 'member')
-      } else if (status === null) {
+      } else {
         if (channel.type === 'private') {
           throw new Exception(`#${name} is private, you need an invite`, {
             status: 403,
@@ -108,10 +113,19 @@ export default class ChannelService {
         await channel.related('members').attach({ [user.id]: { status: 'member' } }, trx)
       }
 
-      return { channelId: channel.id, created: false }
+      const message = await this.announce(
+        channel,
+        user,
+        `@${user.nickname} joined the channel`,
+        trx
+      )
+      return { channelId: channel.id, created: false, announcement: message }
     })
 
     realtime.joinChannel(user.id, channelId)
+    if (announcement) {
+      await this.broadcast(announcement)
+    }
     return { channel: await this.findForUser(user, channelId), created }
   }
 
@@ -166,8 +180,12 @@ export default class ChannelService {
       return { channelDeleted: true }
     }
 
-    await channel.related('members').detach([user.id])
+    const announcement = await db.transaction(async (trx) => {
+      await channel.related('members').detach([user.id], trx)
+      return this.announce(channel, user, `@${user.nickname} left the channel`, trx)
+    })
     realtime.leaveChannel(user.id, channel.id)
+    await this.broadcast(announcement)
     return { channelDeleted: false }
   }
 
@@ -202,11 +220,6 @@ export default class ChannelService {
     await channel.related('members').detach([user.id])
   }
 
-  /**
-   * /invite nickname. In a private channel only the admin can invite, in a
-   * public one any member. The admin can also invite a banned user, which
-   * lifts the ban and clears the old kick votes.
-   */
   async invite(user: User, channelId: string, nickname: string) {
     const { target: invited, ...result } = await db.transaction(async (trx) => {
       const channel = await this.lockOrFail(channelId, trx)
@@ -251,7 +264,6 @@ export default class ChannelService {
           })
         }
         await this.setStatus(target, channel, 'invited')
-        // start from zero, so 3 new votes are needed for the next ban
         await KickVote.query({ client: trx })
           .where('channel_id', channel.id)
           .where('target_id', target.id)
@@ -267,12 +279,8 @@ export default class ChannelService {
     return result
   }
 
-  /**
-   * /revoke nickname: the admin of a private channel removes a member or
-   * takes back an invite
-   */
   async revoke(user: User, channelId: string, nickname: string) {
-    const targetId = await db.transaction(async (trx) => {
+    const { targetId, announcement } = await db.transaction(async (trx) => {
       const channel = await this.lockOrFail(channelId, trx)
 
       if (channel.type !== 'private') {
@@ -305,20 +313,26 @@ export default class ChannelService {
       }
 
       await channel.related('members').detach([target.id], trx)
-      return target.id
+      const message =
+        status === 'member'
+          ? await this.announce(
+              channel,
+              user,
+              `@${user.nickname} removed @${target.nickname} from the channel`,
+              trx
+            )
+          : null
+      return { targetId: target.id, announcement: message }
     })
 
     realtime.channelRemoved(targetId, channelId, 'revoked')
+    if (announcement) {
+      await this.broadcast(announcement)
+    }
   }
 
-  /**
-   * /kick nickname in a public channel. A kick from the admin bans the user
-   * right away. A kick from a member is a vote, and the user is banned once
-   * KICKS_TO_BAN different members voted. The banned row stays, so /join
-   * keeps refusing them until the admin invites them again.
-   */
   async kick(user: User, channelId: string, nickname: string) {
-    const { targetId, ...result } = await db.transaction(async (trx) => {
+    const { targetId, announcement, ...result } = await db.transaction(async (trx) => {
       const channel = await this.lockOrFail(channelId, trx)
 
       if (channel.type !== 'public') {
@@ -351,8 +365,15 @@ export default class ChannelService {
 
       if (this.isAdmin(user, channel)) {
         await this.setStatus(target, channel, 'banned')
+        const message = await this.announce(
+          channel,
+          user,
+          `@${user.nickname} (admin) banned @${target.nickname}`,
+          trx
+        )
         return {
           targetId: target.id,
+          announcement: message,
           banned: true,
           votes: await this.countKickVotes(channel, target, trx),
           required: KICKS_TO_BAN,
@@ -382,13 +403,44 @@ export default class ChannelService {
         await this.setStatus(target, channel, 'banned')
       }
 
-      return { targetId: target.id, banned, votes, required: KICKS_TO_BAN }
+      const tally = `votes: ${votes}/${KICKS_TO_BAN}`
+      const message = await this.announce(
+        channel,
+        user,
+        banned
+          ? `@${target.nickname} was banned by vote, ${tally}`
+          : `@${user.nickname} decided to kick @${target.nickname}, ${tally}`,
+        trx
+      )
+
+      return { targetId: target.id, announcement: message, banned, votes, required: KICKS_TO_BAN }
     })
 
+    await this.broadcast(announcement)
     if (result.banned) {
       realtime.channelRemoved(targetId, channelId, 'banned')
     }
     return result
+  }
+
+  private async announce(
+    channel: Channel,
+    author: User,
+    content: string,
+    trx: TransactionClientContract
+  ) {
+    const message = await Message.create(
+      { channelId: channel.id, authorId: author.id, type: 'general', content },
+      { client: trx }
+    )
+    channel.useTransaction(trx)
+    await this.touch(channel)
+    return message
+  }
+
+  private async broadcast(message: Message) {
+    await message.load('author')
+    await realtime.messageNew(message)
   }
 
   async touch(channel: Channel) {
@@ -439,8 +491,6 @@ export default class ChannelService {
     return channel
   }
 
-  // Locks the channel row until the transaction ends, so two moderation
-  // commands on the same channel can't interleave
   private async lockOrFail(channelId: string, trx: TransactionClientContract) {
     const channel = await Channel.query({ client: trx }).where('id', channelId).forUpdate().first()
     if (!channel) {
@@ -461,7 +511,6 @@ export default class ChannelService {
     }
   }
 
-  // Commands take the nickname the user typed, the server resolves it
   private async findUserByNickname(nickname: string, trx: TransactionClientContract) {
     const user = await User.query({ client: trx }).where('nickname', nickname).first()
     if (!user) {
@@ -478,7 +527,6 @@ export default class ChannelService {
       .where('channel_id', channel.id)
       .where('target_id', target.id)
       .count('* as total')
-    // PostgreSQL returns the count as a string
     return Number(rows[0]?.$extras.total ?? 0)
   }
 
@@ -493,8 +541,6 @@ export default class ChannelService {
     return channel
   }
 
-  // The frontend needs the other person of a direct chat. Only direct chats
-  // get their members loaded, since a public channel can have many.
   private async loadDirectMembers(channels: Channel[]) {
     for (const channel of channels) {
       if (channel.isDirect) {
@@ -517,9 +563,6 @@ export default class ChannelService {
   }
 }
 
-// Both users get the same name, so the unique index prevents a second chat
-// between them. It is longer than /join allows (30), so it never clashes
-// with a normal channel.
 function directChannelName(userId: string, otherId: string) {
   const ids = [userId, otherId].sort().join(':')
   return `dm-${createHash('sha1').update(ids).digest('hex')}`

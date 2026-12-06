@@ -188,11 +188,8 @@ const chat = useChatStore();
 const auth = useAuthStore();
 const fileInput = useTemplateRef<HTMLInputElement>("fileInput");
 
-// Pictures are scaled down before they are uploaded
 const AVATAR_SIZE = 160;
 
-// Nothing is applied until Save; Cancel or closing throws the draft away
-// avatarUrl is what the preview shows, "" means "no picture"
 const form = reactive({
   nickName: "",
   firstName: "",
@@ -201,11 +198,9 @@ const form = reactive({
   status: "online" as UserStatus,
   notifyMentionsOnly: false
 });
-// a newly picked picture, uploaded on Save
 const pickedAvatar = ref<File | null>(null);
 const saving = ref(false);
 
-// asked right away, not on Save: the browser only asks after a click
 const permission = ref<NotificationPermission>(notificationPermission());
 const PERMISSION_HINTS: Record<NotificationPermission, string> = {
   granted: "Shown while the app is in the background",
@@ -233,7 +228,6 @@ function clearAvatar() {
   pickedAvatar.value = null;
 }
 
-// same rules as on the register page
 const required = (val: string) => !!val || "This field is required";
 const isNickName = (val: string) =>
   /^[a-zA-Z0-9_.-]{3,30}$/.test(val) ||
@@ -243,7 +237,6 @@ async function onFileChange(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
 
-  // Reset the input to allow the same file to be picked again
   input.value = "";
   if (!file) {
     return;
@@ -263,9 +256,6 @@ async function onFileChange(event: Event) {
   }
 }
 
-// Center-crops the picture to a square JPEG of AVATAR_SIZE. Returns the
-// file to upload and a data: url for the preview (the CSP allows data:
-// images, but no fetch() of them, so both are made from the canvas here)
 async function toSquareAvatar(
   file: File
 ): Promise<{ file: File; preview: string }> {
@@ -304,8 +294,6 @@ async function toSquareAvatar(
   };
 }
 
-// Each part is saved by its own request. If one fails, the server's error
-// is shown (api-errors boot file) and the dialog stays open to try again.
 async function onSubmit() {
   saving.value = true;
   try {
@@ -326,7 +314,6 @@ async function onSubmit() {
       await auth.removeAvatar();
     }
 
-    // my own messages and chats show the new nickname and picture now
     if (auth.me) {
       chat.onUserUpdated(auth.me);
     }
@@ -339,7 +326,6 @@ async function onSubmit() {
 </script>
 
 <style scoped>
-/* a bit wider than the other dialogs: first + last name sit side by side */
 .settings-card {
   max-width: 460px;
 }

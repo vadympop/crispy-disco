@@ -7,7 +7,6 @@ export const client = createTuyau({
   registry,
   headers: {
     Accept: "application/json",
-    // Skips the ngrok free-tier browser warning page, which has no CORS headers.
     // https://ngrok.com/docs/errors/err_ngrok_6024
     "ngrok-skip-browser-warning": "true"
   },

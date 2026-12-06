@@ -1,5 +1,4 @@
 <template>
-  <!-- Fixed height so the command line doesn't jump when someone starts typing -->
   <div class="typing-indicator q-px-md text-caption">
     <template v-if="drafts.length > 0">
       <q-spinner-dots size="14px" class="q-mr-xs" />
@@ -7,7 +6,6 @@
         <span v-if="i > 0">, </span>
         <span class="typing-nick">
           {{ draft.nickname }}
-          <!-- Clicking the nick shows what they are writing, updated live -->
           <q-menu anchor="top left" self="bottom left" :offset="[0, 6]">
             <q-card flat class="draft-card">
               <q-card-section class="q-pb-none text-caption draft-label">
@@ -33,7 +31,6 @@ const props = defineProps<{ channel: string }>();
 
 const chat = useChatStore();
 
-// Drafts arrive over the socket and update live, also inside the open menu
 const drafts = computed(() => chat.draftsOf(props.channel));
 </script>
 

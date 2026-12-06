@@ -27,7 +27,6 @@ export default defineBoot(({ app, router }) => {
     if (!(error instanceof TuyauHTTPError)) return false;
 
     if (error.status === 401) {
-      // the beforeError hook in lib/client.ts already removed the token
       useAuthStore().clearSession();
       const current = router.currentRoute.value;
       if (!current.path.startsWith("/auth")) {

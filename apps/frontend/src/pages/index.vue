@@ -28,7 +28,6 @@
     <q-page-container>
       <q-page class="column">
         <section class="hero text-white">
-          <!-- hand-drawn arrow nudging visitors towards the header buttons -->
           <div class="landing-container hero-pointer gt-xs">
             <span class="hero-pointer-label">Join the party</span>
             <svg

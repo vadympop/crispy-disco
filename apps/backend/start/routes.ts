@@ -41,7 +41,6 @@ router
         router.get('/', [controllers.Channels, 'index'])
         router.post('join', [controllers.Channels, 'join'])
         router.post('direct', [controllers.Channels, 'direct'])
-        // channels are addressed by id: a name can be reused after the channel is gone
         router.get(':id', [controllers.Channels, 'show'])
         router.get(':id/members', [controllers.Channels, 'members'])
         router.post(':id/cancel', [controllers.Channels, 'cancel'])
@@ -84,7 +83,6 @@ router
       .prefix('users')
       .use(middleware.auth())
 
-    // no auth: an <img> tag can't send the bearer token, and pictures are public
     router
       .get('users/:id/avatar', [controllers.Users, 'avatar'])
       .where('id', router.matchers.uuid())

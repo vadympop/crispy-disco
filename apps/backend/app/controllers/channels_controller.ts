@@ -29,7 +29,6 @@ export default class ChannelsController {
     if (created) {
       response.status(201)
     }
-    // depth(2): the channel is nested in this object, and its creator one level deeper
     return serialize({ channel: ChannelTransformer.transform(channel).depth(2), created })
   }
 

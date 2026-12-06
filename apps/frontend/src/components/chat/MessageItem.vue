@@ -2,7 +2,10 @@
   <div
     v-touch-hold="showPicker"
     class="message row no-wrap q-px-md q-py-xs"
-    :class="{ 'message-mention': mentionsMe }"
+    :class="{
+      'message-mention': mentionsMe,
+      'message-editing': chat.editing?.id === message.id
+    }"
     @mouseenter="schedulePicker"
     @mouseleave="hidePicker"
   >
@@ -22,6 +25,32 @@
           @click="react(reaction)"
           >{{ REACTION_EMOJI[reaction] }}</q-btn
         >
+        <q-separator
+          v-if="chat.canEdit(message) || chat.canDelete(message)"
+          vertical
+          dark
+          class="q-mx-xs"
+        />
+        <q-btn
+          v-if="chat.canEdit(message)"
+          flat
+          round
+          dense
+          icon="edit"
+          class="reaction-option"
+          aria-label="Edit message"
+          @click="startEditing"
+        />
+        <q-btn
+          v-if="chat.canDelete(message)"
+          flat
+          round
+          dense
+          icon="delete"
+          class="reaction-option"
+          aria-label="Delete message"
+          @click="confirmDelete"
+        />
       </div>
     </transition>
 
@@ -46,6 +75,10 @@
           />
         </span>
         <span class="text-caption message-time">{{ time }}</span>
+        <span v-if="editedTime" class="text-caption message-time"
+          >(edited)
+          <q-tooltip>Edited {{ editedTime }}</q-tooltip>
+        </span>
       </div>
 
       <div class="message-text">
@@ -84,12 +117,12 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import { Notify, copyToClipboard, date } from "quasar";
+import { Dialog, date } from "quasar";
 import type { Reaction } from "@cisco-disco/backend/realtime";
 import { useChatStore } from "@/stores/chat-store";
 import { useAuthStore } from "@/stores/auth-store";
 import type { Message } from "@/types/api";
-import { mentions, splitMentions } from "@/lib/mentions";
+import { copyNickname, mentions, splitMentions } from "@/lib/mentions";
 import { REACTIONS, REACTION_EMOJI } from "@/lib/reactions";
 import UserAvatar from "@/components/chat/UserAvatar.vue";
 import UserProfileMenu from "@/components/chat/UserProfileMenu.vue";
@@ -104,17 +137,6 @@ const parts = computed(() => splitMentions(props.message.content));
 const mentionsMe = computed(() =>
   mentions(props.message.content, auth.nickname)
 );
-
-// "@ed" -> "ed", ready to paste into /invite, /kick, ...
-async function copyNickname(mention: string) {
-  const nickname = mention.slice(1);
-  try {
-    await copyToClipboard(nickname);
-    Notify.create({ type: "positive", message: `Copied ${nickname}` });
-  } catch {
-    Notify.create({ type: "negative", message: "Could not copy the nickname" });
-  }
-}
 
 const PICKER_DELAY_MS = 400;
 
@@ -145,9 +167,40 @@ function react(reaction: Reaction) {
   void chat.toggleReaction(props.message, reaction);
 }
 
+function startEditing() {
+  hidePicker();
+  chat.startEditing(props.message);
+}
+
+// https://quasar.dev/quasar-plugins/dialog
+function confirmDelete() {
+  hidePicker();
+  Dialog.create({
+    title: "Delete message",
+    message: "Delete this message for everyone? This can't be undone.",
+    class: "dialog-card no-shadow",
+    cancel: { flat: true, noCaps: true, color: "white", label: "Cancel" },
+    ok: {
+      rounded: true,
+      outline: true,
+      noCaps: true,
+      color: "negative",
+      label: "Delete"
+    }
+  }).onOk(() => {
+    void chat.deleteMessage(props.message);
+  });
+}
+
 const time = computed(() =>
   props.message.createdAt
     ? date.formatDate(props.message.createdAt, "HH:mm")
+    : ""
+);
+
+const editedTime = computed(() =>
+  props.message.editedAt
+    ? date.formatDate(props.message.editedAt, "D MMM YYYY, HH:mm")
     : ""
 );
 </script>
@@ -246,5 +299,11 @@ const time = computed(() =>
 .message-mention:hover {
   background: rgba(255, 226, 122, 0.12);
   border-left: 3px solid #ffe27a;
+}
+
+.message-editing,
+.message-editing:hover {
+  background: rgba(201, 205, 255, 0.12);
+  border-left: 3px solid #c9cdff;
 }
 </style>

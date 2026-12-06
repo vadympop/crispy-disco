@@ -79,7 +79,6 @@
       </div>
     </q-drawer>
 
-    <!-- The command line is a fixed element of the app, visible on every chat screen -->
     <q-footer class="chat-footer">
       <TypingIndicator v-if="channel" :channel="channel.name" />
       <div v-else class="typing-placeholder" />
@@ -122,9 +121,6 @@ const chat = useChatStore();
 
 definePage({ meta: { requiresAuth: true } });
 
-// The chat screens use the landing palette through Quasar's dark mode
-// ($dark / $dark-page in quasar.variables.scss), so menus and dialogs match too.
-// The root background covers macOS rubber-band overscroll, as on the landing.
 const CHAT_BG = "#252a5c";
 
 onMounted(() => {
@@ -142,15 +138,12 @@ onBeforeUnmount(() => {
 const drawerOpen = ref(false);
 const membersOpen = ref(false);
 
-// The open channel, only if the user is actually a member of it
 const channel = computed(() => {
   const name = "name" in route.params ? String(route.params.name) : null;
   const found = name ? chat.findChannel(name) : undefined;
   return found && !found.invited ? found : null;
 });
 
-// On small screens the drawer covers the chat: show it on the welcome
-// screen and hide it once a channel is opened
 watch(
   () => route.path,
   path => {

@@ -15,7 +15,6 @@
       <q-item-label caption class="muted">{{ current.label }}</q-item-label>
     </q-item-section>
     <q-item-section side>
-      <!-- .stop: the gear opens the full settings, not the quick menu -->
       <q-btn
         flat
         dense

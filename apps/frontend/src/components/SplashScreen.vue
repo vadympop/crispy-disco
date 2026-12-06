@@ -14,7 +14,6 @@ import DiscoBallLogo from "@/components/DiscoBallLogo.vue";
 
 <style scoped>
 .splash {
-  /* same background as the chat screens, which the user usually lands on */
   background: #252a5c;
   color: white;
   z-index: 9999;

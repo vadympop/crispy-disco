@@ -15,7 +15,6 @@
       </q-btn>
     </q-item-label>
 
-    <!-- Invites: highlighted and always on top (sortedChannels puts them first) -->
     <q-item
       v-for="channel in invites"
       :key="channel.name"
@@ -89,7 +88,6 @@
           >
             <q-tooltip>You are the admin</q-tooltip>
           </q-icon>
-          <!-- .stop.prevent so the click doesn't also open the channel -->
           <q-btn
             flat
             dense
@@ -165,7 +163,6 @@ async function accept(name: string) {
   }
 }
 
-// After leaving/deleting the open channel, go back to the welcome screen
 async function leave(name: string) {
   await chat.leaveChannel(name);
   await goHomeIfOpen(name);

@@ -16,10 +16,14 @@ async function createUser(base: string) {
   return User.create({ nickname, email: `${nickname}@example.com`, password: 'secret123' })
 }
 
-async function createChannel(admin: User, members: User[] = []) {
+async function createChannel(
+  admin: User,
+  members: User[] = [],
+  type: 'public' | 'private' | 'direct' = 'public'
+) {
   const channel = await Channel.create({
     name: unique('chan'),
-    type: 'public',
+    type,
     creatorId: admin.id,
     lastActivityAt: DateTime.now().minus({ days: 1 }),
   })
@@ -39,8 +43,6 @@ async function seedMessages(channel: Channel, author: User, count: number, sameT
       authorId: author.id,
       content: `message ${i}`,
     })
-    // set through the model, so Lucid formats the date like the app does
-    // (a raw JS Date is stored by SQLite as a number it can't read back)
     message.createdAt = sameTime ? start : start.plus({ minutes: i })
     await message.save()
     ids.push(message.id)
@@ -353,6 +355,20 @@ test.group('Messages / delete', (group) => {
     byAdmin.assertStatus(204)
   })
 
+  test('in a direct chat only the author can delete a message', async ({ client }) => {
+    const alice = await createUser('alice')
+    const bob = await createUser('bob')
+    const channel = await createChannel(alice, [bob], 'direct')
+    const [fromBob] = await seedMessages(channel, bob, 1)
+    const url = `/api/v1/channels/${channel.id}/messages/${fromBob}`
+
+    const byCreator = await client.delete(url).loginAs(alice)
+    byCreator.assertStatus(403)
+
+    const byAuthor = await client.delete(url).loginAs(bob)
+    byAuthor.assertStatus(204)
+  })
+
   test('deleting twice or from another channel returns 404', async ({ client }) => {
     const alice = await createUser('alice')
     const channel = await createChannel(alice)
@@ -464,7 +480,6 @@ test.group('Messages / edit', (group) => {
 type ReactionGroupBody = { reaction: string; userIds: string[] }
 type ReactionsBody = { data: { reactions: ReactionGroupBody[] } }
 
-// the server returns the users of a reaction in no particular order
 function sortUsers(groups: ReactionGroupBody[] | undefined) {
   return groups?.map((group) => ({ ...group, userIds: [...group.userIds].sort() }))
 }
@@ -489,9 +504,7 @@ test.group('Messages / reactions', (group) => {
     await client.put(`${url}/thumbs_up`).loginAs(bob)
 
     again.assertStatus(200)
-    // only the reactions come back, not the whole message
     assert.deepEqual(Object.keys((again.body() as ReactionsBody).data), ['reactions'])
-    // grouped in the order of the fixed list, not the order they were added
     assert.deepEqual(reactionsOf(again), [
       { reaction: 'thumbs_up', userIds: [alice.id, bob.id].sort() },
       { reaction: 'heart', userIds: [bob.id] },
@@ -560,7 +573,6 @@ test.group('Messages / reactions', (group) => {
     const channel = await createChannel(alice)
     const [messageId] = await seedMessages(channel, alice, 1)
     const url = `/api/v1/channels/${channel.id}/messages/${messageId}`
-    // read back first, the stored value can be less precise than the created one
     await channel.refresh()
     const before = channel.lastActivityAt?.toMillis()
 
