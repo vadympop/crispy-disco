@@ -167,7 +167,6 @@ function react(reaction: Reaction) {
   void chat.toggleReaction(props.message, reaction);
 }
 
-// The command line takes the text over, like editing in Telegram
 function startEditing() {
   hidePicker();
   chat.startEditing(props.message);
@@ -179,9 +178,7 @@ function confirmDelete() {
   Dialog.create({
     title: "Delete message",
     message: "Delete this message for everyone? This can't be undone.",
-    // the shared dialog look, no-shadow for the same reason as `flat` there
     class: "dialog-card no-shadow",
-    // the plugin colors its buttons amber in dark mode, the other dialogs don't
     cancel: { flat: true, noCaps: true, color: "white", label: "Cancel" },
     ok: {
       rounded: true,
@@ -201,7 +198,6 @@ const time = computed(() =>
     : ""
 );
 
-// "" for a message that was never edited
 const editedTime = computed(() =>
   props.message.editedAt
     ? date.formatDate(props.message.editedAt, "D MMM YYYY, HH:mm")
@@ -305,7 +301,6 @@ const editedTime = computed(() =>
   border-left: 3px solid #ffe27a;
 }
 
-/* after .message-mention: a message being edited may also mention me */
 .message-editing,
 .message-editing:hover {
   background: rgba(201, 205, 255, 0.12);

@@ -29,9 +29,6 @@ export default defineBoot(({ router }) => {
     { immediate: true }
   );
 
-  // "connect" also fires after every reconnect: going back online, or the
-  // connection came back. Events sent meanwhile were missed, so resync.
-  // The first connect needs nothing, the chat page loads the channels.
   let connectedBefore = false;
   socket.on("connect", () => {
     if (connectedBefore) {
@@ -40,7 +37,6 @@ export default defineBoot(({ router }) => {
     connectedBefore = true;
   });
 
-  // Leaves the page of a channel I am no longer in
   function leaveChannelPage(name: string | undefined) {
     const params = router.currentRoute.value.params;
     if (name && "name" in params && params.name === name) {
@@ -48,14 +44,11 @@ export default defineBoot(({ router }) => {
     }
   }
 
-  // the channel whose page is open, if any
   function openChannelId(): string | undefined {
     const params = router.currentRoute.value.params;
     return "name" in params ? chat.findChannel(params.name)?.id : undefined;
   }
 
-  // only for messages that arrive live, not the ones caught up by resync()
-  // in the background a browser notification, in the app a toast
   function notifyAboutMessage(message: Message) {
     // every announcement except bans
     if (message.type === "general" && message.content.includes("banned")) {
@@ -72,8 +65,6 @@ export default defineBoot(({ router }) => {
     }
   }
 
-  // The handlers are registered once, socket.io keeps them across reconnects.
-  // My own messages come back here too, addMessage adds each one only once.
   socket.on("typing", ({ channelId, user, text }) =>
     chat.onTyping(channelId, user, text)
   );
@@ -96,7 +87,6 @@ export default defineBoot(({ router }) => {
   socket.on("channel:deleted", ({ channelId }) =>
     leaveChannelPage(chat.onChannelDeleted(channelId))
   );
-  // the status of someone I share a channel with (or mine, from another tab)
   socket.on("user:status", ({ userId, status }) => {
     auth.onStatusChanged(userId, status);
     users.onStatusChanged(userId, status);

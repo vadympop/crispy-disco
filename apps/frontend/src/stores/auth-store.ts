@@ -16,7 +16,6 @@ export const useAuthStore = defineStore("auth", () => {
   const userId = computed(() => me.value?.id);
   const nickname = computed(() => me.value?.nickname);
 
-  // true while a stored token is being checked after a page reload
   const isRestoring = ref(false);
 
   function setSession(user: User, token: string) {
@@ -61,9 +60,6 @@ export const useAuthStore = defineStore("auth", () => {
     }
   }
 
-  // The server checks the values (a free nickname, a valid status) and
-  // answers with the whole saved profile. Its errors are shown by the
-  // api-errors boot file, the caller only needs to know it failed.
   async function setStatus(status: UserStatus) {
     const result = await client.api.profile.updateStatus({ body: { status } });
     me.value = result.data;
@@ -74,7 +70,6 @@ export const useAuthStore = defineStore("auth", () => {
     me.value = result.data;
   }
 
-  // the picture is already cropped to a small JPEG by the settings dialog
   async function uploadAvatar(file: File) {
     const result = await client.api.profile.updateAvatar({
       body: { avatar: file }

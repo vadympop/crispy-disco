@@ -2,11 +2,6 @@ import { rm } from 'node:fs/promises'
 import app from '@adonisjs/core/services/app'
 import type { MultipartFile } from '@adonisjs/core/bodyparser'
 
-/**
- * Profile pictures live on disk, one folder per user:
- * storage/uploads/<userId>/avatar.jpg
- * Only the files are handled here, users.avatar_updated_at is set by UserService.
- */
 export default class AvatarService {
   static readonly FILE_NAME = 'avatar.jpg'
 

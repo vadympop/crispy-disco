@@ -120,7 +120,6 @@ export default class MessageService {
       await message.related('mentions').sync(mentioned, true, trx)
     })
 
-    // the clients replace the whole message, so it must keep its reactions
     await message.load('author')
     await message.load('reactions')
     await realtime.messageUpdated(message)
@@ -132,7 +131,6 @@ export default class MessageService {
     await this.channelService.ensureMember(user, channel)
 
     const message = await this.findVisible(channel, messageId)
-    // a direct chat has no admin, there both people delete only their own messages
     const isAdmin = !channel.isDirect && this.channelService.isAdmin(user, channel)
     if (message.authorId !== user.id && !isAdmin) {
       throw new Exception('You can only delete your own messages', {
@@ -176,8 +174,6 @@ export default class MessageService {
     return reactions
   }
 
-  // A message a member can edit, delete or react to. Announcements (general)
-  // are part of the history, but nobody can change them.
   private async findVisible(channel: Channel, messageId: string) {
     const message = await Message.query()
       .where('id', messageId)

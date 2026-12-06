@@ -15,9 +15,7 @@ const props = withDefaults(
   defineProps<{
     nickName: string;
     size?: string;
-    // the user's avatarUrl from the API, or a data: url while previewing
     src?: string | null;
-    // the settings dialog shows me while the nickname is being edited
     own?: boolean;
   }>(),
   { size: "36px", src: null, own: false }
@@ -27,7 +25,6 @@ const auth = useAuthStore();
 
 const isMe = computed(() => props.own || props.nickName === auth.nickname);
 
-// a data: url stays as it is, an API path gets the API host
 const imageSrc = computed(() => avatarSrc(props.src));
 
 const avatarClass = computed(() =>

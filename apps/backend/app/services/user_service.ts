@@ -12,7 +12,6 @@ export type ProfileChanges = Partial<
   Pick<User, 'firstName' | 'lastName' | 'nickname' | 'notifyMentionsOnly'>
 >
 
-// ids of the channels the user is a full member of (not invited or banned)
 function channelsOf(userId: string) {
   return db
     .from('channel_members')
@@ -25,7 +24,6 @@ function channelsOf(userId: string) {
 export default class UserService {
   constructor(protected avatarService: AvatarService) {}
 
-  // The changes are already validated (the nickname is free)
   async updateProfile(user: User, changes: ProfileChanges) {
     user.merge(changes)
     await user.save()
@@ -49,13 +47,9 @@ export default class UserService {
     await user.save()
   }
 
-  // What the viewer has in common with another user, for the profile popup.
-  // Only channels both are in count, so the numbers never reveal activity
-  // in channels the viewer can't see.
   async statsFor(viewer: User, userId: string) {
     const user = await User.findOrFail(userId)
 
-    // direct chats count for the messages, but aren't listed as channels
     const sharedChannels = await Channel.query()
       .whereIn('id', channelsOf(viewer.id))
       .whereIn('id', channelsOf(user.id))
@@ -71,7 +65,6 @@ export default class UserService {
       .count('* as total')
       .first()
 
-    // PostgreSQL returns a count as a string, SQLite as a number
     return { messageCount: Number(row?.total ?? 0), sharedChannels }
   }
 }

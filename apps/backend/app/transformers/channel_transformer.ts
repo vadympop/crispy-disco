@@ -10,7 +10,6 @@ export default class ChannelTransformer extends BaseTransformer<Channel> {
       ...this.pick(channel, ['id', 'name']),
       isPrivate: channel.type !== 'public',
       isDirect: channel.isDirect,
-      // loaded only for direct chats, where the frontend needs the other person
       members: UserSummaryTransformer.transform(this.whenLoaded(channel.members)),
       creator: UserSummaryTransformer.transform(channel.creator),
       invited: channel.$extras.pivot_status === 'invited',

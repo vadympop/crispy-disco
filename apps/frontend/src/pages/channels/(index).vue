@@ -113,7 +113,6 @@ async function accept(name: string) {
   opacity: 0.85;
 }
 
-/* same look as the feature cards on the landing */
 .welcome-card {
   border-radius: var(--radius-lg);
   background: #252a5c;

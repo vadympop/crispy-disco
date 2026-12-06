@@ -1,6 +1,4 @@
 <template>
-  <!-- An announcement from the server (kick votes, bans, ...): no avatar,
-       no reactions, nothing to edit or delete -->
   <div class="q-px-md q-py-xs">
     <div class="general-message row no-wrap items-center">
       <q-icon name="campaign" size="18px" class="general-icon q-mr-sm" />
@@ -33,7 +31,6 @@ const props = defineProps<{ message: Message }>();
 
 const auth = useAuthStore();
 
-// the @tags only make clear who is meant, they never notify anyone
 const parts = computed(() => splitMentions(props.message.content));
 
 const time = computed(() =>
@@ -61,7 +58,6 @@ const time = computed(() =>
   opacity: 0.6;
 }
 
-/* the same look as the tags in MessageItem */
 .mention {
   color: #c9cdff;
   font-weight: 600;

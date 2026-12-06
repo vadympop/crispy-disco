@@ -18,7 +18,6 @@ definePage({ meta: { guestOnly: true } });
   padding: var(--space-md);
 }
 
-/* tablets and desktops: a bit more breathing room inside the card */
 @media (min-width: 600px) {
   .auth-page {
     padding: var(--space-lg);

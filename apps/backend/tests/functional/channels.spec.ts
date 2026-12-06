@@ -71,7 +71,6 @@ test.group('Channels / kick announcements', (group) => {
       `@${alice.nickname} decided to kick @${bob.nickname}, votes: 1/3`,
     ])
 
-    // the history sends it with its type, so the chat can show it differently
     const history = await client.get(`/api/v1/channels/${channel.id}/messages`).loginAs(admin)
     history.assertBodyContains({
       data: { messages: [{ type: 'general', author: { id: alice.id } }] },
@@ -108,7 +107,6 @@ test.group('Channels / kick announcements', (group) => {
     }
 
     assert.equal(await statusOf(target, channel), 'banned')
-    // the votes can land in the same millisecond, so the order is not checked
     assert.sameMembers(await announcementsIn(channel), [
       `@${voters[0]!.nickname} decided to kick @${target.nickname}, votes: 1/3`,
       `@${voters[1]!.nickname} decided to kick @${target.nickname}, votes: 2/3`,
@@ -163,7 +161,6 @@ test.group('Channels / kick announcements', (group) => {
       .firstOrFail()
     const url = `/api/v1/channels/${channel.id}/messages/${announcement.id}`
 
-    // alice is its author, the admin may delete any message
     const edit = await client.patch(url).json({ content: 'changed' }).loginAs(alice)
     edit.assertStatus(404)
     const remove = await client.delete(url).loginAs(admin)
@@ -240,7 +237,6 @@ test.group('Channels / join and leave announcements', (group) => {
     await client.post(`/api/v1/channels/${channel.id}/cancel`).loginAs(admin)
 
     assert.isNull(await Channel.find(channel.id))
-    // the messages went with the channel (ON DELETE CASCADE)
     assert.lengthOf(await announcementsIn(channel), 0)
   })
 

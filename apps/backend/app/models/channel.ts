@@ -12,7 +12,6 @@ export default class Channel extends ChannelSchema {
     channel.id = randomUUID()
   }
 
-  // a private chat between exactly two users
   get isDirect() {
     return this.type === 'direct'
   }

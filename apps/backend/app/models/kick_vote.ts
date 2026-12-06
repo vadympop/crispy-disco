@@ -19,10 +19,6 @@ export default class KickVote extends KickVoteSchema {
   @belongsTo(() => Channel)
   declare channel: BelongsTo<typeof Channel>
 
-  /**
-   * The user being voted out. Both user relations need an explicit
-   * foreignKey, otherwise Lucid would guess `userId`
-   */
   @belongsTo(() => User, { foreignKey: 'targetId' })
   declare target: BelongsTo<typeof User>
 

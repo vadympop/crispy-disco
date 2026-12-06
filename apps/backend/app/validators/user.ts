@@ -6,10 +6,6 @@ import vine from '@vinejs/vine'
 const email = () => vine.string().email().maxLength(254)
 const password = () => vine.string().minLength(8).maxLength(32)
 
-/**
- * 3-30 characters: letters, numbers, _ . and -
- * Also used by the channel commands that take a nickname (/invite, /kick)
- */
 export const nickname = () =>
   vine
     .string()
@@ -37,12 +33,7 @@ export const loginValidator = vine.create({
   password: vine.string(),
 })
 
-/**
- * Validator for PATCH /account/profile. Every field is optional, only the
- * given ones change. The nickname must be free, but keeping your own is fine,
- * so the unique check skips the user passed in the metadata.
- * https://docs.adonisjs.com/guides/basics/validation#passing-metadata-to-the-validator
- */
+// https://docs.adonisjs.com/guides/basics/validation#passing-metadata-to-the-validator
 export const updateProfileValidator = vine.withMetaData<{ userId: string }>().create({
   firstName: vine.string().trim().maxLength(50).nullable().optional(),
   lastName: vine.string().trim().maxLength(50).nullable().optional(),
@@ -68,11 +59,7 @@ export const updateStatusValidator = vine.create({
   status: vine.enum(USER_STATUSES),
 })
 
-/**
- * Validator for POST /account/avatar. The frontend already crops the picture
- * to a small square JPEG, so only JPEG is accepted and it is stored as is.
- * https://docs.adonisjs.com/guides/basics/file-uploads#validating-files
- */
+// https://docs.adonisjs.com/guides/basics/file-uploads#validating-files
 export const updateAvatarValidator = vine.create({
   avatar: vine.file({ size: '2mb', extnames: ['jpg', 'jpeg'] }),
 })
